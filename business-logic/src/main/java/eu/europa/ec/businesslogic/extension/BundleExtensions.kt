@@ -22,8 +22,9 @@ fun Bundle?.toMapOrEmpty(): Map<String, String> {
     return this?.let { bundle ->
         mutableMapOf<String, String>().apply {
             bundle.keySet().forEach {
-                bundle.getString(it)?.let { value ->
-                    put(it, value)
+                @Suppress("DEPRECATION")
+                bundle.get(it)?.let { value ->
+                    put(it, value.toString())
                 }
             }
         }

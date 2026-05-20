@@ -16,6 +16,7 @@
 
 package eu.europa.ec.commonfeature.ui.request
 
+import eu.europa.ec.commonfeature.ui.request.model.CombinationUi
 import eu.europa.ec.commonfeature.ui.request.model.DomainDocumentFormat
 import eu.europa.ec.commonfeature.ui.request.model.RequestDocumentItemUi
 import eu.europa.ec.corelogic.model.ClaimPathDomain
@@ -46,6 +47,31 @@ data class State(
     val hasWarnedUser: Boolean = false,
     val presentationScopeId: String = "",
 
+    /**
+     * Source of truth for the request screen contents. Each entry maps 1:1 to a
+     * `PresentationCombination` from the controller — one page of the
+     * [HorizontalPager][androidx.compose.foundation.pager.HorizontalPager] rendered by
+     * `RequestScreen` when the verifier sent `credential_sets`. Per-page check / expand
+     * state is preserved here across page swipes so that toggling a claim on page 2 does
+     * not reset page 1.
+     *
+     * For a request without alternatives this list has size 1 — the pager isn't shown and
+     * the screen behaves exactly like the pre-credential_sets flow.
+     */
+    val combinations: List<CombinationUi> = emptyList(),
+    /**
+     * Index into [combinations] for the page currently visible in the pager. Drives which
+     * subset of selections is forwarded to wallet-core via
+     * `interactor.updateRequestedDocuments`. The single-combination case always has this
+     * pinned at `0`.
+     */
+    val activeCombinationIndex: Int = 0,
+    /**
+     * Denormalised view of `combinations[activeCombinationIndex].items` kept in state so
+     * the rest of [RequestViewModel] (check-toggle, expand/collapse, allowShare derivation)
+     * can keep operating on a flat list. Always re-synced from [combinations] when either
+     * the active index or the items change.
+     */
     val items: List<RequestDocumentItemUi> = emptyList(),
     val noItems: Boolean = false,
     val allowShare: Boolean = false,
@@ -62,6 +88,14 @@ sealed class Event : ViewEvent {
 
     data class UserIdentificationClicked(val itemId: String) : Event()
     data class ExpandOrCollapseRequestDocumentItem(val itemId: String) : Event()
+
+    /**
+     * Emitted by the request screen's pager whenever the user swipes to a different
+     * `credential_sets` combination. The view-model swaps the active page's items into
+     * [State.items], refreshes the share-button enablement, and re-publishes the chosen
+     * combination's selections to wallet-core via `interactor.updateRequestedDocuments`.
+     */
+    data class CombinationChanged(val index: Int) : Event()
 
     sealed class BottomSheet : Event() {
         data class UpdateBottomSheetState(val isOpen: Boolean) : BottomSheet()
@@ -103,6 +137,14 @@ abstract class RequestViewModel : MviViewModel<Event, State, Effect>() {
      * */
     open fun cleanUp() {}
 
+    /**
+     * Apply the user's latest [updatedItems] to the currently-active combination, keep the
+     * [State.combinations] tree consistent (so swiping back to another page restores its
+     * own selections), and recompute the share-button enablement.
+     *
+     * Subclasses override this to additionally forward the active combination's selections
+     * to wallet-core via the interactor (see `PresentationRequestViewModel.updateData`).
+     */
     open fun updateData(
         updatedItems: List<RequestDocumentItemUi>,
         allowShare: Boolean? = null,
@@ -112,8 +154,18 @@ abstract class RequestViewModel : MviViewModel<Event, State, Effect>() {
         )
 
         setState {
+            val activeIndex = activeCombinationIndex.coerceIn(0, (combinations.size - 1).coerceAtLeast(0))
+            // Mirror the change into [combinations] so swiping pages preserves per-page state.
+            val updatedCombinations = if (combinations.isEmpty()) {
+                listOf(CombinationUi(items = updatedItems))
+            } else {
+                combinations.mapIndexed { index, combination ->
+                    if (index == activeIndex) combination.copy(items = updatedItems) else combination
+                }
+            }
             copy(
                 items = updatedItems,
+                combinations = updatedCombinations,
                 allowShare = allowShare ?: hasAtLeastOneFieldSelected
             )
         }
@@ -169,6 +221,10 @@ abstract class RequestViewModel : MviViewModel<Event, State, Effect>() {
 
             is Event.ExpandOrCollapseRequestDocumentItem -> {
                 expandOrCollapseRequestDocumentItem(id = event.itemId)
+            }
+
+            is Event.CombinationChanged -> {
+                switchActiveCombination(index = event.index)
             }
 
             is Event.BottomSheet.UpdateBottomSheetState -> {
@@ -295,6 +351,33 @@ abstract class RequestViewModel : MviViewModel<Event, State, Effect>() {
                 setEffect { Effect.Navigation.SwitchScreen(navigationType.route) }
             }
         }
+    }
+
+    /**
+     * Switch the active page in the credential_sets pager. The new page's items become
+     * [State.items], the share button is re-evaluated against the new page's check state,
+     * and [updateData] is invoked so that subclasses propagate the chosen combination's
+     * selections to wallet-core (downstream key-unlock + send-request both consume only
+     * `disclosedDocuments`, which mirrors whichever combination was last published).
+     *
+     * Out-of-range indices are a no-op — defensively guards against a stale [pagerState]
+     * page emitted right after a state reset.
+     */
+    private fun switchActiveCombination(index: Int) {
+        val combinations = viewState.value.combinations
+        if (index !in combinations.indices) return
+        if (index == viewState.value.activeCombinationIndex) return
+
+        val newActiveItems = combinations[index].items
+        setState {
+            copy(
+                activeCombinationIndex = index,
+                items = newActiveItems,
+                allowShare = hasAtLeastOneFieldSelected(requestDocuments = newActiveItems),
+            )
+        }
+        // Let subclasses re-publish selections for the new active combination.
+        updateData(newActiveItems, allowShare = viewState.value.allowShare)
     }
 
     private fun expandOrCollapseRequestDocumentItem(id: String) {

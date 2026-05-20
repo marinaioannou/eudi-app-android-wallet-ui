@@ -406,6 +406,7 @@ class TestProximityQRInteractor {
                     emit(
                         TransferEventPartialState.RequestReceived(
                             requestData = emptyList(),
+                            combinations = emptyList(),
                             verifierName = null,
                             verifierIsTrusted = false
                         )

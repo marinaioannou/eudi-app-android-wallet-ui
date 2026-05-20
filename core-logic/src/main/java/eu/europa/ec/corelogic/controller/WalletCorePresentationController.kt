@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023 European Commission
+ * Copyright (c) 2023-2025 European Commission
  *
  * Licensed under the EUPL, Version 1.2 or - as soon they will be approved by the European
  * Commission - subsequent versions of the EUPL (the "Licence"); You may not use this work
@@ -26,12 +26,12 @@ import eu.europa.ec.businesslogic.extension.toUri
 import eu.europa.ec.corelogic.di.WalletCoreScope
 import eu.europa.ec.corelogic.di.getOrCreateKoinScope
 import eu.europa.ec.corelogic.model.AuthenticationData
+import eu.europa.ec.corelogic.model.PresentationCombination
+import eu.europa.ec.corelogic.model.PresentationMatch
+import eu.europa.ec.corelogic.model.PresentationSelection
 import eu.europa.ec.corelogic.util.EudiWalletListenerWrapper
 import eu.europa.ec.eudi.iso18013.transfer.TransferEvent
-import eu.europa.ec.eudi.iso18013.transfer.response.DisclosedDocument
-import eu.europa.ec.eudi.iso18013.transfer.response.DisclosedDocuments
 import eu.europa.ec.eudi.iso18013.transfer.response.RequestProcessor
-import eu.europa.ec.eudi.iso18013.transfer.response.RequestedDocument
 import eu.europa.ec.eudi.iso18013.transfer.toKotlinResult
 import eu.europa.ec.eudi.wallet.EudiWallet
 import eu.europa.ec.eudi.wallet.document.DocumentExtensions.getDefaultKeyUnlockData
@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
+import org.multipaz.presentment.CredentialPresentmentSelection
 import java.net.URI
 
 sealed class PresentationControllerConfig(val initiatorRoute: String) {
@@ -71,7 +72,8 @@ sealed class TransferEventPartialState {
     data class Error(val error: String) : TransferEventPartialState()
     data class QrEngagementReady(val qrCode: String) : TransferEventPartialState()
     data class RequestReceived(
-        val requestData: List<RequestedDocument>,
+        val requestData: List<PresentationMatch>,
+        val combinations: List<PresentationCombination>,
         val verifierName: String?,
         val verifierIsTrusted: Boolean,
     ) : TransferEventPartialState()
@@ -116,6 +118,12 @@ sealed class WalletCorePartialState {
 
 /**
  * Common scoped interactor that has all the complexity and required interaction with the EudiWallet Core.
+ *
+ * Phase 1 surfaces multipaz presentment models directly: requests are exposed as
+ * [PresentationMatch]es (a flat snapshot of the multipaz `CredentialPresentmentData` tree)
+ * and the user's choice is collected as a list of [PresentationSelection]s, which the
+ * controller turns into a multipaz `CredentialPresentmentSelection` plus a per-credential
+ * `KeyUnlockData` map at send-time.
  * */
 interface WalletCorePresentationController {
     /**
@@ -127,9 +135,33 @@ interface WalletCorePresentationController {
     val events: SharedFlow<TransferEventPartialState>
 
     /**
-     * User selection data for request step
+     * The flat snapshot of matches the verifier requested, captured when the request first
+     * arrived. Set once on `RequestReceived`, used downstream by [updateRequestedDocuments]
+     * to rebuild [PresentationSelection]s from the user's UI choices.
+     *
+     * Equivalent to all matches across every combination concatenated and deduplicated —
+     * kept alongside [requestedCombinations] for backward compatibility with code paths
+     * that don't (yet) understand credential_sets alternatives.
      * */
-    val disclosedDocuments: MutableList<DisclosedDocument>?
+    val requestedMatches: List<PresentationMatch>?
+
+    /**
+     * The hierarchy-preserving view of the verifier's request: each entry is one
+     * concrete way the wallet could satisfy the request, expanded as a Cartesian product
+     * over the multipaz `CredentialPresentmentData` tree (credential_sets → options).
+     *
+     * For a "no credential_sets" request (e.g. ISO 18013-5 proximity, or an OpenID4VP
+     * request without DCQL alternatives) this list always has exactly one element. The
+     * UI request screen renders a [HorizontalPager][androidx.compose.foundation.pager]
+     * with one page per combination, mirroring multipaz `Consent.kt`'s consent UX.
+     * */
+    val requestedCombinations: List<PresentationCombination>?
+
+    /**
+     * User selection data for request step — one entry per selected match with the chosen
+     * subset of claims and the [KeyUnlockData] obtained during biometric authentication.
+     * */
+    val disclosedDocuments: MutableList<PresentationSelection>?
 
     /**
      * Verifier name so it can be retrieve across screens
@@ -181,13 +213,17 @@ interface WalletCorePresentationController {
      *  */
     fun checkForKeyUnlock(): Flow<CheckKeyUnlockPartialState>
 
-    fun sendRequestedDocuments(): SendRequestedDocumentsPartialState
+    /**
+     * Build the multipaz [CredentialPresentmentSelection] from [disclosedDocuments] and
+     * dispatch it to wallet-core. Suspending because `Success.generateResponse` is suspend.
+     */
+    suspend fun sendRequestedDocuments(): SendRequestedDocumentsPartialState
 
     /**
      * Updates the UI model
      * @param disclosedDocuments User updated data through UI Events
      * */
-    fun updateRequestedDocuments(disclosedDocuments: MutableList<DisclosedDocument>?)
+    fun updateRequestedDocuments(disclosedDocuments: MutableList<PresentationSelection>?)
 
     /**
      * @return flow that maps the state from [events] emission to what we consider as success state
@@ -234,7 +270,13 @@ class WalletCorePresentationControllerImpl(
 
     private lateinit var _config: PresentationControllerConfig
 
-    override var disclosedDocuments: MutableList<DisclosedDocument>? = null
+    override var disclosedDocuments: MutableList<PresentationSelection>? = null
+
+    override var requestedMatches: List<PresentationMatch>? = null
+        private set
+
+    override var requestedCombinations: List<PresentationCombination>? = null
+        private set
 
     private var processedRequest: RequestProcessor.ProcessedRequest.Success? = null
 
@@ -282,21 +324,33 @@ class WalletCorePresentationControllerImpl(
                     )
                 )
             },
-            onRequestReceived = { requestedDocumentData ->
+            onRequestReceived = { result ->
                 trySendBlocking(
-                    requestedDocumentData.getOrNull()?.let { requestedDocuments ->
-
-                        processedRequest = requestedDocuments
-
-                        verifierName = requestedDocuments.requestedDocuments
-                            .firstOrNull()?.readerAuth?.readerCommonName
-
-                        val isTrusted = requestedDocuments.requestedDocuments
-                            .firstOrNull()?.readerAuth?.isVerified == true
+                    result.getOrNull()?.let { success ->
+                        processedRequest = success
+                        // Verifier identity & trust are now expressed by multipaz primitives:
+                        // displayName from TrustMetadata (only set when the cert chain validated),
+                        // and a single trust verdict (`trustMetadata != null`). The legacy per-doc
+                        // ReaderAuth is gone — see plan §4 / Step 3.
+                        verifierName = success.trustMetadata?.displayName
+                        val isTrusted = success.trustMetadata != null
                         verifierIsTrusted = isTrusted
 
+                        val combinations = success.buildCombinations()
+                        requestedCombinations = combinations
+                        // Flat list is the union of every match across every combination,
+                        // deduplicated by (documentId, credentialId). Order follows the
+                        // first occurrence in tree order so callers that still consume the
+                        // flat list (e.g. proximity success interactor, key-unlock lookup)
+                        // see a stable ordering.
+                        val matches = combinations
+                            .flatMap { it.matches }
+                            .distinctBy { it.documentId to it.credentialId }
+                        requestedMatches = matches
+
                         TransferEventPartialState.RequestReceived(
-                            requestData = requestedDocuments.requestedDocuments,
+                            requestData = matches,
+                            combinations = combinations,
                             verifierName = verifierName,
                             verifierIsTrusted = isTrusted
                         )
@@ -353,18 +407,14 @@ class WalletCorePresentationControllerImpl(
     }
 
     override fun checkForKeyUnlock() = flow {
-        disclosedDocuments?.let { documents ->
+        disclosedDocuments?.let { selections ->
 
             val authenticationData = mutableListOf<AuthenticationData>()
 
             if (eudiWallet.config.userAuthenticationRequired) {
 
-                val keyUnlockDataMap = documents.associateWith { disclosedDocument ->
-                    eudiWallet.getDefaultKeyUnlockData(documentId = disclosedDocument.documentId)
-                }
-
-                for ((doc, kud) in keyUnlockDataMap) {
-
+                for (selection in selections) {
+                    val kud = eudiWallet.getDefaultKeyUnlockData(documentId = selection.documentId)
                     val cryptoObject = kud?.getCryptoObjectForSigning()
 
                     authenticationData.add(
@@ -372,9 +422,9 @@ class WalletCorePresentationControllerImpl(
                             crypto = BiometricCrypto(cryptoObject),
                             onAuthenticationSuccess = {
                                 disclosedDocuments?.addOrReplace(
-                                    value = doc.copy(keyUnlockData = kud),
-                                    replaceCondition = { disclosedDocument ->
-                                        disclosedDocument.documentId == doc.documentId
+                                    value = selection.copy(keyUnlockData = kud),
+                                    replaceCondition = { other ->
+                                        other.credentialId == selection.credentialId
                                     }
                                 )
                             }
@@ -400,28 +450,45 @@ class WalletCorePresentationControllerImpl(
         )
     }
 
-    override fun sendRequestedDocuments(): SendRequestedDocumentsPartialState {
-        return disclosedDocuments?.let { safeDisclosedDocuments ->
+    override suspend fun sendRequestedDocuments(): SendRequestedDocumentsPartialState {
+        val selections = disclosedDocuments
+            ?: return SendRequestedDocumentsPartialState.Failure(error = genericErrorMessage)
+        val processed = processedRequest
+            ?: return SendRequestedDocumentsPartialState.Failure(error = genericErrorMessage)
 
-            var result: SendRequestedDocumentsPartialState =
-                SendRequestedDocumentsPartialState.RequestSent
+        return try {
+            // Per-match: keep only the user-confirmed claims. Match.copy preserves the source
+            // and transactionData so the inner processor can still associate the response
+            // with the originating CredentialQuery / DocRequest.
+            val multipazMatches = selections.map { sel ->
+                sel.match.copy(
+                    claims = sel.match.claims.filterKeys { it in sel.selectedClaims }
+                )
+            }
+            val selection = CredentialPresentmentSelection(matches = multipazMatches)
+            val keyUnlockData = selections.mapNotNull { sel ->
+                sel.keyUnlockData?.let { sel.credentialId to it }
+            }.toMap()
 
-            processedRequest?.generateResponse(DisclosedDocuments(safeDisclosedDocuments.toList()))
-                ?.toKotlinResult()
-                ?.onFailure {
-                    val errorMessage = it.localizedMessage ?: genericErrorMessage
-                    result = SendRequestedDocumentsPartialState.Failure(
-                        error = errorMessage
+            processed.generateResponse(
+                selection = selection,
+                keyUnlockData = keyUnlockData,
+            ).toKotlinResult().fold(
+                onSuccess = {
+                    eudiWallet.sendResponse(it.response)
+                    SendRequestedDocumentsPartialState.RequestSent
+                },
+                onFailure = {
+                    SendRequestedDocumentsPartialState.Failure(
+                        error = it.localizedMessage ?: genericErrorMessage
                     )
                 }
-                ?.onSuccess {
-                    eudiWallet.sendResponse(it.response)
-                    result = SendRequestedDocumentsPartialState.RequestSent
-                }
-            result
-        } ?: SendRequestedDocumentsPartialState.Failure(
-            error = genericErrorMessage
-        )
+            )
+        } catch (e: Exception) {
+            SendRequestedDocumentsPartialState.Failure(
+                error = e.localizedMessage ?: genericErrorMessage
+            )
+        }
     }
 
     override fun mappedCallbackStateFlow(): Flow<ResponseReceivedPartialState> {
@@ -502,7 +569,7 @@ class WalletCorePresentationControllerImpl(
             )
         }
 
-    override fun updateRequestedDocuments(disclosedDocuments: MutableList<DisclosedDocument>?) {
+    override fun updateRequestedDocuments(disclosedDocuments: MutableList<PresentationSelection>?) {
         this.disclosedDocuments = disclosedDocuments
     }
 
@@ -545,5 +612,20 @@ class WalletCorePresentationControllerImpl(
             )
         }
         return _config
+    }
+}
+
+/**
+ * Maps the wallet-core selection variants into the UI's [PresentationCombination] model
+ * used by the request screen's
+ * [HorizontalPager][androidx.compose.foundation.pager]. Each combination is one
+ * disclosable selection — the user picks one and the controller forwards it back to
+ * wallet-core for the final response.
+ */
+private fun RequestProcessor.ProcessedRequest.Success.buildCombinations(): List<PresentationCombination> {
+    return presentmentSelections.map { selection ->
+        PresentationCombination(
+            matches = selection.matches.map { PresentationMatch.from(it) },
+        )
     }
 }

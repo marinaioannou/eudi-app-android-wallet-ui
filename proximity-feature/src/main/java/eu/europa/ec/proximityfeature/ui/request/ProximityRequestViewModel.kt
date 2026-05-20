@@ -126,7 +126,13 @@ class ProximityRequestViewModel(
                     }
 
                     is ProximityRequestInteractorPartialState.Success -> {
-                        updateData(response.requestDocuments)
+                        // Proximity always yields exactly one combination (ISO 18013-5
+                        // doesn't carry credential_sets) — we still go through the
+                        // combinations plumbing so `RequestScreen` doesn't need a
+                        // proximity-specific code path.
+                        val firstCombinationItems =
+                            response.combinations.firstOrNull()?.items.orEmpty()
+                        updateData(firstCombinationItems)
 
                         val updatedHeaderConfig = viewState.value.headerConfig.copy(
                             relyingPartyData = getRelyingPartyData(
@@ -140,7 +146,9 @@ class ProximityRequestViewModel(
                                 isLoading = false,
                                 error = null,
                                 headerConfig = updatedHeaderConfig,
-                                items = response.requestDocuments
+                                combinations = response.combinations,
+                                activeCombinationIndex = 0,
+                                items = firstCombinationItems,
                             )
                         }
                     }
@@ -176,7 +184,10 @@ class ProximityRequestViewModel(
         allowShare: Boolean?
     ) {
         super.updateData(updatedItems, allowShare)
-        interactor.updateRequestedDocuments(updatedItems)
+        interactor.updateRequestedDocuments(
+            items = updatedItems,
+            activeCombinationIndex = viewState.value.activeCombinationIndex,
+        )
     }
 
     override fun cleanUp() {

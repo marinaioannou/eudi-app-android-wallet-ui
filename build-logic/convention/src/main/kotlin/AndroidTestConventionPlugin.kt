@@ -47,6 +47,9 @@ class AndroidTestConventionPlugin : Plugin<Project> {
                 add("api", libs.findLibrary("kotlinx-coroutines-test").get())
                 add("api", libs.findLibrary("turbine").get())
                 add("api", libs.findLibrary("mockito-core").get())
+                // mockito-inline enables mocking of final classes (notably the multipaz
+                // Document/Credential primitives that PresentationMatch fixtures wrap).
+                add("api", libs.findLibrary("mockito-inline").get())
                 add("api", libs.findLibrary("mockito-kotlin").get())
                 add("api", libs.findLibrary("robolectric").get())
             }

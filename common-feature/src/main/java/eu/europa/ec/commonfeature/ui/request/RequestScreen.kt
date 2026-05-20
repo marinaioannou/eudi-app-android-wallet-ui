@@ -16,13 +16,22 @@
 
 package eu.europa.ec.commonfeature.ui.request
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -33,12 +42,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import eu.europa.ec.commonfeature.ui.request.model.CombinationUi
 import eu.europa.ec.commonfeature.ui.request.model.DocumentPayloadDomain
 import eu.europa.ec.commonfeature.ui.request.model.DomainDocumentFormat
 import eu.europa.ec.commonfeature.ui.request.model.RequestDocumentItemUi
@@ -83,9 +95,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+
+/** Size of one page-indicator dot when multiple credential_sets combinations are offered. */
+private val PAGER_DOT_SIZE = 8.dp
+
+/** Vertical breathing room around the page-indicator row. */
+private val PAGER_DOT_ROW_HEIGHT = 24.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -213,13 +232,17 @@ private fun Content(
             descriptionTestTag = TestTag.RequestScreen.CONTENT_HEADER_DESCRIPTION,
         )
 
-        // Screen Main Content.
-        DisplayRequestItems(
+        // Screen Main Content. When the verifier offered multiple credential_sets
+        // alternatives (`combinations.size > 1`) we wrap the per-combination items in a
+        // [HorizontalPager] with page-indicator dots — one page per combination, mirroring
+        // multipaz Consent.kt's UX. For a single combination (the typical no-alternatives
+        // request) we render the items directly to keep the layout identical to the
+        // pre-credential_sets flow.
+        DisplayRequestContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = SPACING_SMALL.dp),
-            requestDocuments = state.items,
-            noData = state.noItems,
+            state = state,
             onEventSend = onEventSend,
         )
     }
@@ -244,6 +267,117 @@ private fun Content(
                 }
             }
         }.collect()
+    }
+}
+
+/**
+ * Picks the right rendering for the request body:
+ *  - **No data**: a single [ErrorInfo] message; the share button stays disabled.
+ *  - **Single combination**: identical to the pre-credential_sets flow — just the items
+ *    in a vertical list. We bypass [HorizontalPager] altogether so the layout doesn't
+ *    shift / re-measure when no alternatives are offered.
+ *  - **Multiple combinations**: a [HorizontalPager] (one page per [CombinationUi]) with
+ *    page-indicator dots. The pager is the only place that mutates
+ *    [State.activeCombinationIndex]: we observe [HorizontalPager]'s `currentPage` and
+ *    forward it to the view-model via [Event.CombinationChanged].
+ */
+@Composable
+private fun DisplayRequestContent(
+    modifier: Modifier,
+    state: State,
+    onEventSend: (Event) -> Unit,
+) {
+    if (state.noItems) {
+        DisplayRequestItems(
+            modifier = modifier,
+            requestDocuments = state.items,
+            noData = true,
+            onEventSend = onEventSend,
+        )
+        return
+    }
+
+    val combinations = state.combinations
+    if (combinations.size <= 1) {
+        DisplayRequestItems(
+            modifier = modifier,
+            requestDocuments = state.items,
+            noData = false,
+            onEventSend = onEventSend,
+        )
+        return
+    }
+
+    val pagerState = rememberPagerState(
+        initialPage = state.activeCombinationIndex.coerceIn(0, combinations.size - 1),
+        pageCount = { combinations.size },
+    )
+
+    // The pager is the source of truth for the currently-shown page. Bridge its
+    // settled-page state into the view-model so check-toggles know which combination's
+    // items to mutate, and so wallet-core's `disclosedDocuments` reflects the active
+    // combination (key-unlock and send-response both consume only that). We debounce via
+    // `distinctUntilChanged` so transient mid-swipe page values don't ping-pong selections.
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { settled -> onEventSend(Event.CombinationChanged(index = settled)) }
+    }
+
+    Column(modifier = modifier) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            DisplayRequestItems(
+                modifier = Modifier.fillMaxWidth(),
+                requestDocuments = combinations[page].items,
+                noData = false,
+                onEventSend = onEventSend,
+            )
+        }
+
+        PagerDotsIndicator(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = SPACING_SMALL.dp),
+            pageCount = pagerState.pageCount,
+            currentPage = pagerState.currentPage,
+        )
+    }
+}
+
+/**
+ * Small horizontal row of circular dots — one per credential_sets combination — that
+ * highlights the currently-visible page. Visual mirror of multipaz Consent.kt's pager
+ * indicator.
+ */
+@Composable
+private fun PagerDotsIndicator(
+    modifier: Modifier,
+    pageCount: Int,
+    currentPage: Int,
+) {
+    Row(
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .wrapContentHeight()
+            .height(PAGER_DOT_ROW_HEIGHT)
+    ) {
+        repeat(pageCount) { iteration ->
+            val color = if (currentPage == iteration) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .2f)
+            }
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .clip(CircleShape)
+                    .background(color)
+                    .size(PAGER_DOT_SIZE)
+            )
+        }
     }
 }
 

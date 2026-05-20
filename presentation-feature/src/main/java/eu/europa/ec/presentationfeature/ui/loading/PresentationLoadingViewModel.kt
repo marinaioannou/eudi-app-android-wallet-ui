@@ -134,27 +134,30 @@ class PresentationLoadingViewModel(
     }
 
     private fun sendRequestedDocuments(event: Event) {
+        // sendRequestedDocuments is suspend (it now drives a suspend wallet-core
+        // generateResponse), so bridge through the ViewModel's scope.
+        viewModelScope.launch {
+            when (val result = interactor.sendRequestedDocuments()) {
+                is PresentationLoadingSendRequestedDocumentPartialState.Success -> { /*no op*/
+                }
 
-        when (val result = interactor.sendRequestedDocuments()) {
-            is PresentationLoadingSendRequestedDocumentPartialState.Success -> { /*no op*/
-            }
-
-            is PresentationLoadingSendRequestedDocumentPartialState.Failure -> {
-                setState {
-                    copy(
-                        error = ContentErrorConfig(
-                            onRetry = { setEvent(event) },
-                            errorSubTitle = result.error,
-                            onCancel = {
-                                setEvent(Event.DismissError)
-                                doNavigation(
-                                    NavigationType.PopTo(
-                                        getPreviousScreen()
+                is PresentationLoadingSendRequestedDocumentPartialState.Failure -> {
+                    setState {
+                        copy(
+                            error = ContentErrorConfig(
+                                onRetry = { setEvent(event) },
+                                errorSubTitle = result.error,
+                                onCancel = {
+                                    setEvent(Event.DismissError)
+                                    doNavigation(
+                                        NavigationType.PopTo(
+                                            getPreviousScreen()
+                                        )
                                     )
-                                )
-                            }
+                                }
+                            )
                         )
-                    )
+                    }
                 }
             }
         }

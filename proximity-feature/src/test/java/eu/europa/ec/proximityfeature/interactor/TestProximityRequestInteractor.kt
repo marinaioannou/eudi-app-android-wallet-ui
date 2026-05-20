@@ -17,6 +17,7 @@
 package eu.europa.ec.proximityfeature.interactor
 
 import eu.europa.ec.businesslogic.provider.UuidProvider
+import eu.europa.ec.commonfeature.ui.request.model.CombinationUi
 import eu.europa.ec.commonfeature.ui.request.transformer.RequestTransformer
 import eu.europa.ec.corelogic.controller.TransferEventPartialState
 import eu.europa.ec.corelogic.controller.WalletCoreDocumentsController
@@ -30,8 +31,8 @@ import eu.europa.ec.testfeature.util.mockedExceptionWithMessage
 import eu.europa.ec.testfeature.util.mockedExceptionWithNoMessage
 import eu.europa.ec.testfeature.util.mockedGenericErrorMessage
 import eu.europa.ec.testfeature.util.mockedPlainFailureMessage
-import eu.europa.ec.testfeature.util.mockedValidMdlWithBasicFieldsRequestDocument
-import eu.europa.ec.testfeature.util.mockedValidPidWithBasicFieldsRequestDocument
+import eu.europa.ec.testfeature.util.mockedValidMdlWithBasicFieldsRequestMatch
+import eu.europa.ec.testfeature.util.mockedValidPidWithBasicFieldsRequestMatch
 import eu.europa.ec.testfeature.util.mockedVerifierIsTrusted
 import eu.europa.ec.testfeature.util.mockedVerifierName
 import eu.europa.ec.testlogic.extension.expectNoEvents
@@ -195,6 +196,7 @@ class TestProximityRequestInteractor {
             mockWalletCorePresentationControllerEventEmission(
                 event = TransferEventPartialState.RequestReceived(
                     requestData = emptyList(),
+                    combinations = emptyList(),
                     verifierName = mockedVerifierName,
                     verifierIsTrusted = mockedVerifierIsTrusted
                 )
@@ -233,6 +235,7 @@ class TestProximityRequestInteractor {
             mockWalletCorePresentationControllerEventEmission(
                 event = TransferEventPartialState.RequestReceived(
                     requestData = emptyList(),
+                    combinations = emptyList(),
                     verifierName = null,
                     verifierIsTrusted = false
                 )
@@ -271,11 +274,13 @@ class TestProximityRequestInteractor {
             mockWalletCorePresentationControllerEventEmission(
                 event = TransferEventPartialState.RequestReceived(
                     requestData = listOf(
-                        mockedValidPidWithBasicFieldsRequestDocument
-                            .copy(
-                                requestedItems = emptyMap()
-                            )
+                        // Clone the fixture with no requested claims — the interactor checks
+                        // `requestData.all { it.requestedClaims.isEmpty() }` and emits NoData.
+                        mockedValidPidWithBasicFieldsRequestMatch.copy(
+                            requestedClaims = emptySet(),
+                        )
                     ),
+                    combinations = emptyList(),
                     verifierName = mockedVerifierName,
                     verifierIsTrusted = mockedVerifierIsTrusted
                 )
@@ -324,8 +329,9 @@ class TestProximityRequestInteractor {
             mockWalletCorePresentationControllerEventEmission(
                 event = TransferEventPartialState.RequestReceived(
                     requestData = listOf(
-                        mockedValidPidWithBasicFieldsRequestDocument
+                        mockedValidPidWithBasicFieldsRequestMatch
                     ),
+                    combinations = emptyList(),
                     verifierName = mockedVerifierName,
                     verifierIsTrusted = mockedVerifierIsTrusted
                 )
@@ -336,7 +342,7 @@ class TestProximityRequestInteractor {
                 .runFlowTest {
                     val requestDataUi = RequestTransformer.transformToDomainItems(
                         storageDocuments = listOf(mockedPidWithBasicFields),
-                        requestDocuments = listOf(mockedValidPidWithBasicFieldsRequestDocument),
+                        requestMatches = listOf(mockedValidPidWithBasicFieldsRequestMatch),
                         resourceProvider = resourceProvider,
                         uuidProvider = uuidProvider
                     )
@@ -346,10 +352,10 @@ class TestProximityRequestInteractor {
                         ProximityRequestInteractorPartialState.Success(
                             verifierName = mockedVerifierName,
                             verifierIsTrusted = mockedVerifierIsTrusted,
-                            requestDocuments = RequestTransformer.transformToUiItems(
+                            combinations = listOf(CombinationUi(items = RequestTransformer.transformToUiItems(
                                 documentsDomain = requestDataUi.getOrThrow(),
                                 resourceProvider = resourceProvider,
-                            )
+                            )))
                         ),
                         awaitItem()
                     )
@@ -384,8 +390,9 @@ class TestProximityRequestInteractor {
             mockWalletCorePresentationControllerEventEmission(
                 event = TransferEventPartialState.RequestReceived(
                     requestData = listOf(
-                        mockedValidMdlWithBasicFieldsRequestDocument
+                        mockedValidMdlWithBasicFieldsRequestMatch
                     ),
+                    combinations = emptyList(),
                     verifierName = mockedVerifierName,
                     verifierIsTrusted = mockedVerifierIsTrusted
                 )
@@ -396,7 +403,7 @@ class TestProximityRequestInteractor {
                 .runFlowTest {
                     val requestDataUi = RequestTransformer.transformToDomainItems(
                         storageDocuments = listOf(mockedMdlWithBasicFields),
-                        requestDocuments = listOf(mockedValidMdlWithBasicFieldsRequestDocument),
+                        requestMatches = listOf(mockedValidMdlWithBasicFieldsRequestMatch),
                         resourceProvider = resourceProvider,
                         uuidProvider = uuidProvider
                     )
@@ -406,10 +413,10 @@ class TestProximityRequestInteractor {
                         ProximityRequestInteractorPartialState.Success(
                             verifierName = mockedVerifierName,
                             verifierIsTrusted = mockedVerifierIsTrusted,
-                            requestDocuments = RequestTransformer.transformToUiItems(
+                            combinations = listOf(CombinationUi(items = RequestTransformer.transformToUiItems(
                                 documentsDomain = requestDataUi.getOrThrow(),
                                 resourceProvider = resourceProvider,
-                            )
+                            )))
                         ),
                         awaitItem()
                     )
@@ -448,9 +455,10 @@ class TestProximityRequestInteractor {
             mockWalletCorePresentationControllerEventEmission(
                 event = TransferEventPartialState.RequestReceived(
                     requestData = listOf(
-                        mockedValidMdlWithBasicFieldsRequestDocument,
-                        mockedValidPidWithBasicFieldsRequestDocument
+                        mockedValidMdlWithBasicFieldsRequestMatch,
+                        mockedValidPidWithBasicFieldsRequestMatch
                     ),
+                    combinations = emptyList(),
                     verifierName = mockedVerifierName,
                     verifierIsTrusted = mockedVerifierIsTrusted
                 )
@@ -464,9 +472,9 @@ class TestProximityRequestInteractor {
                             mockedMdlWithBasicFields,
                             mockedPidWithBasicFields
                         ),
-                        requestDocuments = listOf(
-                            mockedValidMdlWithBasicFieldsRequestDocument,
-                            mockedValidPidWithBasicFieldsRequestDocument
+                        requestMatches = listOf(
+                            mockedValidMdlWithBasicFieldsRequestMatch,
+                            mockedValidPidWithBasicFieldsRequestMatch
                         ),
                         resourceProvider = resourceProvider,
                         uuidProvider = uuidProvider
@@ -477,10 +485,10 @@ class TestProximityRequestInteractor {
                         ProximityRequestInteractorPartialState.Success(
                             verifierName = mockedVerifierName,
                             verifierIsTrusted = mockedVerifierIsTrusted,
-                            requestDocuments = RequestTransformer.transformToUiItems(
+                            combinations = listOf(CombinationUi(items = RequestTransformer.transformToUiItems(
                                 documentsDomain = requestDataUi.getOrThrow(),
                                 resourceProvider = resourceProvider,
-                            )
+                            )))
                         ),
                         awaitItem()
                     )
@@ -519,9 +527,10 @@ class TestProximityRequestInteractor {
             mockWalletCorePresentationControllerEventEmission(
                 event = TransferEventPartialState.RequestReceived(
                     requestData = listOf(
-                        mockedValidPidWithBasicFieldsRequestDocument,
-                        mockedValidMdlWithBasicFieldsRequestDocument
+                        mockedValidPidWithBasicFieldsRequestMatch,
+                        mockedValidMdlWithBasicFieldsRequestMatch
                     ),
+                    combinations = emptyList(),
                     verifierName = mockedVerifierName,
                     verifierIsTrusted = mockedVerifierIsTrusted
                 )
@@ -535,9 +544,9 @@ class TestProximityRequestInteractor {
                             mockedPidWithBasicFields,
                             mockedMdlWithBasicFields
                         ),
-                        requestDocuments = listOf(
-                            mockedValidPidWithBasicFieldsRequestDocument,
-                            mockedValidMdlWithBasicFieldsRequestDocument
+                        requestMatches = listOf(
+                            mockedValidPidWithBasicFieldsRequestMatch,
+                            mockedValidMdlWithBasicFieldsRequestMatch
                         ),
                         resourceProvider = resourceProvider,
                         uuidProvider = uuidProvider
@@ -548,10 +557,10 @@ class TestProximityRequestInteractor {
                         ProximityRequestInteractorPartialState.Success(
                             verifierName = mockedVerifierName,
                             verifierIsTrusted = mockedVerifierIsTrusted,
-                            requestDocuments = RequestTransformer.transformToUiItems(
+                            combinations = listOf(CombinationUi(items = RequestTransformer.transformToUiItems(
                                 documentsDomain = requestDataUi.getOrThrow(),
                                 resourceProvider = resourceProvider,
-                            )
+                            )))
                         ),
                         awaitItem()
                     )
@@ -577,8 +586,9 @@ class TestProximityRequestInteractor {
             mockWalletCorePresentationControllerEventEmission(
                 event = TransferEventPartialState.RequestReceived(
                     requestData = listOf(
-                        mockedValidPidWithBasicFieldsRequestDocument
+                        mockedValidPidWithBasicFieldsRequestMatch
                     ),
+                    combinations = emptyList(),
                     verifierName = mockedVerifierName,
                     verifierIsTrusted = mockedVerifierIsTrusted
                 )
@@ -618,8 +628,9 @@ class TestProximityRequestInteractor {
             mockWalletCorePresentationControllerEventEmission(
                 event = TransferEventPartialState.RequestReceived(
                     requestData = listOf(
-                        mockedValidPidWithBasicFieldsRequestDocument
+                        mockedValidPidWithBasicFieldsRequestMatch
                     ),
+                    combinations = emptyList(),
                     verifierName = mockedVerifierName,
                     verifierIsTrusted = mockedVerifierIsTrusted
                 )
@@ -655,7 +666,7 @@ class TestProximityRequestInteractor {
     //region updateRequestedDocuments
     @Test
     fun `Verify that updateRequestedDocuments calls walletCorePresentationController#updateRequestedDocuments`() {
-        interactor.updateRequestedDocuments(items = emptyList())
+        interactor.updateRequestedDocuments(items = emptyList(), activeCombinationIndex = 0)
 
         verify(walletCorePresentationController, times(1))
             .updateRequestedDocuments(disclosedDocuments = any())

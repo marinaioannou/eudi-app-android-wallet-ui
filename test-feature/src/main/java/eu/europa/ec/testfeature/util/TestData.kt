@@ -16,9 +16,7 @@
 
 package eu.europa.ec.testfeature.util
 
-import eu.europa.ec.eudi.iso18013.transfer.response.ReaderAuth
-import eu.europa.ec.eudi.iso18013.transfer.response.RequestedDocument
-import eu.europa.ec.eudi.iso18013.transfer.response.device.MsoMdocItem
+import eu.europa.ec.corelogic.model.PresentationMatch
 import eu.europa.ec.eudi.wallet.document.IssuedDocument
 import eu.europa.ec.eudi.wallet.document.format.DocumentData
 import eu.europa.ec.eudi.wallet.document.format.DocumentFormat
@@ -415,99 +413,79 @@ private val mockedIssuerMetadata = IssuerMetadata(
     )
 )
 
-private val mockedValidReaderAuth = ReaderAuth(
-    readerAuth = byteArrayOf(),
-    readerSignIsValid = true,
-    readerCertificateChain = listOf(),
-    readerCertificatedIsTrusted = true,
-    readerCommonName = mockedVerifierName
-)
+/**
+ * Builds a [PresentationMatch] fixture for an MSO mdoc credential.
+ *
+ * The fixture stores the identity fields (`documentId`, `credentialId`, `requestedClaims`)
+ * directly on the [PresentationMatch] so tests don't have to spin up real multipaz
+ * `Document`/`Credential` instances (whose static initialisers fail under JVM unit tests).
+ *
+ * The wrapped `match` field is itself a mock — controller code paths that touch it
+ * (e.g. `sendRequestedDocuments`) will need their own setup; the request-screen tests only
+ * read the eagerly-captured identity fields and never reach into the multipaz primitives.
+ */
+fun mockedMdocPresentationMatch(
+    documentId: String,
+    credentialId: String,
+    docType: String,
+    namespace: String,
+    dataElements: List<String>,
+    intentToRetain: Boolean = false,
+): PresentationMatch {
+    val requestedClaims: Set<org.multipaz.request.RequestedClaim> = dataElements.map { dataElement ->
+        org.multipaz.request.MdocRequestedClaim(
+            docType = docType,
+            namespaceName = namespace,
+            dataElementName = dataElement,
+            intentToRetain = intentToRetain,
+        )
+    }.toSet()
 
-val mockedValidPidWithBasicFieldsRequestDocument = RequestedDocument(
-    documentId = mockedPidId,
-    requestedItems = mapOf(
-        MsoMdocItem(
-            namespace = mockedMdocPidNameSpace,
-            elementIdentifier = "family_name"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocPidNameSpace,
-            elementIdentifier = "given_name"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocPidNameSpace,
-            elementIdentifier = "age_over_18"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocPidNameSpace,
-            elementIdentifier = "age_over_65"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocPidNameSpace,
-            elementIdentifier = "age_birth_year"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocPidNameSpace,
-            elementIdentifier = "birth_city"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocPidNameSpace,
-            elementIdentifier = "gender"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocPidNameSpace,
-            elementIdentifier = "expiry_date"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocPidNameSpace,
-            elementIdentifier = "portrait",
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocPidNameSpace,
-            elementIdentifier = "issuing_country",
-        ) to false,
-    ),
-    readerAuth = mockedValidReaderAuth
-)
+    return PresentationMatch(
+        match = mock(org.multipaz.presentment.CredentialPresentmentSetOptionMemberMatch::class.java),
+        documentId = documentId,
+        credentialId = credentialId,
+        requestedClaims = requestedClaims,
+    )
+}
 
-val mockedValidMdlWithBasicFieldsRequestDocument = RequestedDocument(
-    documentId = mockedMdlId,
-    requestedItems = mapOf(
-        MsoMdocItem(
-            namespace = mockedMdocMdlNameSpace,
-            elementIdentifier = "family_name"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocMdlNameSpace,
-            elementIdentifier = "given_name"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocMdlNameSpace,
-            elementIdentifier = "birth_place"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocMdlNameSpace,
-            elementIdentifier = "expiry_date"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocMdlNameSpace,
-            elementIdentifier = "portrait"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocMdlNameSpace,
-            elementIdentifier = "driving_privileges"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocMdlNameSpace,
-            elementIdentifier = "signature_usual_mark"
-        ) to false,
-        MsoMdocItem(
-            namespace = mockedMdocMdlNameSpace,
-            elementIdentifier = "sex"
-        ) to false,
-    ),
-    readerAuth = mockedValidReaderAuth
-)
+val mockedValidPidWithBasicFieldsRequestMatch: PresentationMatch =
+    mockedMdocPresentationMatch(
+        documentId = mockedPidId,
+        credentialId = "${mockedPidId}-cred",
+        docType = mockedMdocPidDocType,
+        namespace = mockedMdocPidNameSpace,
+        dataElements = listOf(
+            "family_name",
+            "given_name",
+            "age_over_18",
+            "age_over_65",
+            "age_birth_year",
+            "birth_city",
+            "gender",
+            "expiry_date",
+            "portrait",
+            "issuing_country",
+        ),
+    )
+
+val mockedValidMdlWithBasicFieldsRequestMatch: PresentationMatch =
+    mockedMdocPresentationMatch(
+        documentId = mockedMdlId,
+        credentialId = "${mockedMdlId}-cred",
+        docType = mockedMdocMdlDocType,
+        namespace = mockedMdocMdlNameSpace,
+        dataElements = listOf(
+            "family_name",
+            "given_name",
+            "birth_place",
+            "expiry_date",
+            "portrait",
+            "driving_privileges",
+            "signature_usual_mark",
+            "sex",
+        ),
+    )
 
 fun createMockedNamespaceData(
     documentNamespace: String,

@@ -28,6 +28,14 @@ class EudiWalletCorePlugin : Plugin<Project> {
             }
             dependencies {
                 add("api", libs.findLibrary("eudi.wallet.core").get())
+                // Runtime provider for the AndroidX Credentials Registry used by
+                // wallet-core's DCAPI implementation. The wallet-core library deliberately
+                // does not bundle this dependency to leave the choice of provider to the
+                // consumer app (e.g. AOSP/non-GMS builds may omit it).
+                add(
+                    "implementation",
+                    libs.findLibrary("androidx.credentials.registry.provider.play.services").get()
+                )
             }
         }
     }

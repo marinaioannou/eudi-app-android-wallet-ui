@@ -20,6 +20,7 @@ import eu.europa.ec.businesslogic.provider.UuidProvider
 import eu.europa.ec.commonfeature.config.PresentationMode
 import eu.europa.ec.commonfeature.config.RequestUriConfig
 import eu.europa.ec.commonfeature.config.toDomainConfig
+import eu.europa.ec.commonfeature.ui.request.model.CombinationUi
 import eu.europa.ec.commonfeature.ui.request.transformer.RequestTransformer
 import eu.europa.ec.corelogic.controller.TransferEventPartialState
 import eu.europa.ec.corelogic.controller.WalletCoreDocumentsController
@@ -33,8 +34,8 @@ import eu.europa.ec.testfeature.util.mockedExceptionWithMessage
 import eu.europa.ec.testfeature.util.mockedExceptionWithNoMessage
 import eu.europa.ec.testfeature.util.mockedGenericErrorMessage
 import eu.europa.ec.testfeature.util.mockedPlainFailureMessage
-import eu.europa.ec.testfeature.util.mockedValidMdlWithBasicFieldsRequestDocument
-import eu.europa.ec.testfeature.util.mockedValidPidWithBasicFieldsRequestDocument
+import eu.europa.ec.testfeature.util.mockedValidMdlWithBasicFieldsRequestMatch
+import eu.europa.ec.testfeature.util.mockedValidPidWithBasicFieldsRequestMatch
 import eu.europa.ec.testfeature.util.mockedVerifierIsTrusted
 import eu.europa.ec.testfeature.util.mockedVerifierName
 import eu.europa.ec.testlogic.extension.expectNoEvents
@@ -141,6 +142,7 @@ class TestPresentationRequestInteractor {
             mockWalletCorePresentationControllerEventEmission(
                 event = TransferEventPartialState.RequestReceived(
                     requestData = emptyList(),
+                    combinations = emptyList(),
                     verifierName = mockedVerifierName,
                     verifierIsTrusted = mockedVerifierIsTrusted
                 )
@@ -203,8 +205,9 @@ class TestPresentationRequestInteractor {
             mockWalletCorePresentationControllerEventEmission(
                 event = TransferEventPartialState.RequestReceived(
                     requestData = listOf(
-                        mockedValidMdlWithBasicFieldsRequestDocument
+                        mockedValidMdlWithBasicFieldsRequestMatch
                     ),
+                    combinations = emptyList(),
                     verifierName = mockedVerifierName,
                     verifierIsTrusted = mockedVerifierIsTrusted
                 )
@@ -254,9 +257,10 @@ class TestPresentationRequestInteractor {
             mockWalletCorePresentationControllerEventEmission(
                 event = TransferEventPartialState.RequestReceived(
                     requestData = listOf(
-                        mockedValidPidWithBasicFieldsRequestDocument,
-                        mockedValidMdlWithBasicFieldsRequestDocument
+                        mockedValidPidWithBasicFieldsRequestMatch,
+                        mockedValidMdlWithBasicFieldsRequestMatch
                     ),
+                    combinations = emptyList(),
                     verifierName = mockedVerifierName,
                     verifierIsTrusted = mockedVerifierIsTrusted
                 )
@@ -270,9 +274,9 @@ class TestPresentationRequestInteractor {
                             mockedPidWithBasicFields,
                             mockedMdlWithBasicFields
                         ),
-                        requestDocuments = listOf(
-                            mockedValidPidWithBasicFieldsRequestDocument,
-                            mockedValidMdlWithBasicFieldsRequestDocument
+                        requestMatches = listOf(
+                            mockedValidPidWithBasicFieldsRequestMatch,
+                            mockedValidMdlWithBasicFieldsRequestMatch
                         ),
                         resourceProvider = resourceProvider,
                         uuidProvider = uuidProvider
@@ -281,10 +285,10 @@ class TestPresentationRequestInteractor {
                     val expectedResult = PresentationRequestInteractorPartialState.Success(
                         verifierName = mockedVerifierName,
                         verifierIsTrusted = mockedVerifierIsTrusted,
-                        requestDocuments = RequestTransformer.transformToUiItems(
+                        combinations = listOf(CombinationUi(items = RequestTransformer.transformToUiItems(
                             documentsDomain = requestDataUi.getOrThrow(),
                             resourceProvider = resourceProvider,
-                        )
+                        )))
                     )
                     // Then
                     assertEquals(
@@ -311,8 +315,9 @@ class TestPresentationRequestInteractor {
             mockWalletCorePresentationControllerEventEmission(
                 event = TransferEventPartialState.RequestReceived(
                     requestData = listOf(
-                        mockedValidMdlWithBasicFieldsRequestDocument
+                        mockedValidMdlWithBasicFieldsRequestMatch
                     ),
+                    combinations = emptyList(),
                     verifierName = mockedVerifierName,
                     verifierIsTrusted = mockedVerifierIsTrusted
                 )
@@ -380,7 +385,7 @@ class TestPresentationRequestInteractor {
     @Test
     fun `Given Case 1, When updateRequestedDocuments is called, Then Case 1 expected result is returned`() {
 
-        interactor.updateRequestedDocuments(items = emptyList())
+        interactor.updateRequestedDocuments(items = emptyList(), activeCombinationIndex = 0)
 
         verify(walletCorePresentationController, times(1))
             .updateRequestedDocuments(

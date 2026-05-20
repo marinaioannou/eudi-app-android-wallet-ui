@@ -144,7 +144,12 @@ class PresentationRequestViewModel(
                     }
 
                     is PresentationRequestInteractorPartialState.Success -> {
-                        updateData(response.requestDocuments)
+                        // The first combination is the default page — its items become the
+                        // initial `items` snapshot so the existing `viewState.value.items`
+                        // consumers (check toggle, expand/collapse) keep working unchanged.
+                        val firstCombinationItems =
+                            response.combinations.firstOrNull()?.items.orEmpty()
+                        updateData(firstCombinationItems)
 
                         val updatedHeaderConfig = viewState.value.headerConfig.copy(
                             relyingPartyData = getRelyingPartyData(
@@ -158,7 +163,9 @@ class PresentationRequestViewModel(
                                 isLoading = false,
                                 error = null,
                                 headerConfig = updatedHeaderConfig,
-                                items = response.requestDocuments,
+                                combinations = response.combinations,
+                                activeCombinationIndex = 0,
+                                items = firstCombinationItems,
                             )
                         }
                     }
@@ -194,7 +201,10 @@ class PresentationRequestViewModel(
         allowShare: Boolean?
     ) {
         super.updateData(updatedItems, allowShare)
-        interactor.updateRequestedDocuments(updatedItems)
+        interactor.updateRequestedDocuments(
+            items = updatedItems,
+            activeCombinationIndex = viewState.value.activeCombinationIndex,
+        )
     }
 
     override fun cleanUp() {

@@ -68,6 +68,12 @@ internal class WalletCoreConfigImpl(
                         withEnabled(true)
                     }
 
+                    /*configureZkp(
+                        zkSystemRepository = LongfellowZkSystemRepository(
+                            circuits = LongfellowCircuits.get(context)
+                        ).build()
+                    )*/
+
                     configureReaderTrustStore(
                         context,
                         R.raw.pidissuerca02_cz,

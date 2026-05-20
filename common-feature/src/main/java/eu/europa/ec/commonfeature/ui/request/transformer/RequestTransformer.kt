@@ -18,6 +18,7 @@ package eu.europa.ec.commonfeature.ui.request.transformer
 
 import eu.europa.ec.businesslogic.provider.UuidProvider
 import eu.europa.ec.commonfeature.extension.toSelectiveExpandableListItems
+import eu.europa.ec.commonfeature.ui.request.model.CombinationUi
 import eu.europa.ec.commonfeature.ui.request.model.DocumentPayloadDomain
 import eu.europa.ec.commonfeature.ui.request.model.DomainDocumentFormat
 import eu.europa.ec.commonfeature.ui.request.model.RequestDocumentItemUi
@@ -25,13 +26,12 @@ import eu.europa.ec.commonfeature.util.transformPathsToDomainClaims
 import eu.europa.ec.corelogic.extension.toClaimPath
 import eu.europa.ec.corelogic.extension.toClaimPaths
 import eu.europa.ec.corelogic.model.ClaimPathDomain
-import eu.europa.ec.corelogic.model.ClaimPathDomain.Companion.isPrefixOf
-import eu.europa.ec.eudi.iso18013.transfer.response.DisclosedDocument
-import eu.europa.ec.eudi.iso18013.transfer.response.DisclosedDocuments
-import eu.europa.ec.eudi.iso18013.transfer.response.RequestedDocument
-import eu.europa.ec.eudi.iso18013.transfer.response.device.MsoMdocItem
+import eu.europa.ec.corelogic.model.ClaimPathDomain.Companion.matches
+import eu.europa.ec.corelogic.model.PresentationCombination
+import eu.europa.ec.corelogic.model.PresentationMatch
+import eu.europa.ec.corelogic.model.PresentationSelection
+import eu.europa.ec.eudi.wallet.document.DocumentId
 import eu.europa.ec.eudi.wallet.document.IssuedDocument
-import eu.europa.ec.eudi.wallet.transfer.openId4vp.SdJwtVcItem
 import eu.europa.ec.resourceslogic.R
 import eu.europa.ec.resourceslogic.provider.ResourceProvider
 import eu.europa.ec.uilogic.component.AppIcons
@@ -42,31 +42,45 @@ import eu.europa.ec.uilogic.component.wrap.ExpandableListItemUi
 
 object RequestTransformer {
 
+    /**
+     * Build the request screen's [DocumentPayloadDomain] items from the verifier's matches.
+     *
+     * One [DocumentPayloadDomain] per [PresentationMatch]: we look up the storage document by
+     * [PresentationMatch.documentId], expand all claim paths the wallet stores for it, then
+     * filter to the paths the verifier actually asked for using [matches] — which honours
+     * OpenID4VP §7.1 claim path semantics (string keys match by name, array indices match
+     * by exact index, `AllArrayElements` matches any index, and an ancestor request still
+     * matches descendant leaves so a verifier asking for a parent claim surfaces all leaves
+     * below it).
+     *
+     * No path truncation happens here: typed [eu.europa.ec.eudi.sdjwt.vc.ClaimPathElement]s
+     * survive end-to-end, so a request for `["nationalities", 0]` surfaces only the first
+     * element, not the whole array.
+     */
     fun transformToDomainItems(
         storageDocuments: List<IssuedDocument>,
         resourceProvider: ResourceProvider,
         uuidProvider: UuidProvider,
-        requestDocuments: List<RequestedDocument>,
+        requestMatches: List<PresentationMatch>,
     ): Result<List<DocumentPayloadDomain>> = runCatching {
         val resultList = mutableListOf<DocumentPayloadDomain>()
 
-        requestDocuments.forEach { requestDocument ->
+        requestMatches.forEach { presentationMatch ->
 
-            val storageDocument =
-                storageDocuments.first { it.id == requestDocument.documentId }
+            val storageDocument = storageDocuments.firstOrNull {
+                it.id == presentationMatch.documentId
+            } ?: return@forEach
 
             val claimsPaths = storageDocument.data.claims.flatMap { claim ->
                 claim.toClaimPaths()
             }
 
-            val requestedItemsPaths = requestDocument.requestedItems.keys
-                .map {
-                    it.toClaimPath()
-                }
+            val requestedItemsPaths = presentationMatch.requestedClaims
+                .map { it.toClaimPath() }
 
             val filteredPaths = claimsPaths.filter { available ->
                 requestedItemsPaths.any { requested ->
-                    requested.isPrefixOf(available)
+                    requested.matches(available)
                 }
             }
 
@@ -95,6 +109,49 @@ object RequestTransformer {
     }
 
 
+    /**
+     * Project a list of [PresentationCombination]s onto the UI-level [CombinationUi] model
+     * (one entry per page of the request screen's
+     * [HorizontalPager][androidx.compose.foundation.pager.HorizontalPager]).
+     *
+     * For each combination:
+     *  1. [transformToDomainItems] materialises the user-visible claim tree from storage
+     *     (wildcard / array-index handling lives in exactly one place).
+     *  2. Revoked documents are dropped — surfacing them as request lines would be
+     *     misleading and the wallet refuses to disclose them downstream anyway.
+     *  3. The resulting [RequestDocumentItemUi]s are wrapped in a [CombinationUi].
+     *
+     * **Single-combination invariant:** requests without `credential_sets` (ISO 18013-5
+     * proximity, plain DCQL without alternatives) yield exactly one [PresentationCombination],
+     * so the returned list has size 1 and the UI behaves identically to the pre-`credential_sets`
+     * flow (no pager).
+     */
+    fun transformToCombinations(
+        storageDocuments: List<IssuedDocument>,
+        resourceProvider: ResourceProvider,
+        uuidProvider: UuidProvider,
+        combinations: List<PresentationCombination>,
+        revokedDocumentIds: Set<DocumentId>,
+    ): Result<List<CombinationUi>> = runCatching {
+        combinations.map { combination ->
+            val documentsDomain = transformToDomainItems(
+                storageDocuments = storageDocuments,
+                resourceProvider = resourceProvider,
+                uuidProvider = uuidProvider,
+                requestMatches = combination.matches,
+            ).getOrThrow()
+                .filterNot { it.docId in revokedDocumentIds }
+
+            CombinationUi(
+                items = transformToUiItems(
+                    documentsDomain = documentsDomain,
+                    resourceProvider = resourceProvider,
+                )
+            )
+        }
+    }
+
+
     fun transformToUiItems(
         documentsDomain: List<DocumentPayloadDomain>,
         resourceProvider: ResourceProvider,
@@ -118,82 +175,71 @@ object RequestTransformer {
         }
     }
 
-    fun createDisclosedDocuments(items: List<RequestDocumentItemUi>): DisclosedDocuments {
-        // Collect all selected expanded items from the list
-        fun ExpandableListItemUi.collectSingles(): List<ExpandableListItemUi.SingleListItem> =
-            when (this) {
-                is ExpandableListItemUi.SingleListItem -> {
-                    val isSelected =
-                        header.trailingContentData is ListItemTrailingContentDataUi.Checkbox &&
-                                (header.trailingContentData as ListItemTrailingContentDataUi.Checkbox)
-                                    .checkboxData.isChecked
-                    if (isSelected) listOf(this) else emptyList()
-                }
+    /**
+     * Translate the user's UI selections back into [PresentationSelection]s.
+     *
+     * For each rendered document the originating [PresentationMatch] (by `documentId`)
+     * is found and the user-checked item ids are projected onto `RequestedClaim`s via
+     * the inverse encoding. Both UI ids and requested paths use typed
+     * [eu.europa.ec.eudi.sdjwt.vc.ClaimPathElement]s, so the round trip is a direct
+     * identity comparison — no path truncation or wildcard collapsing.
+     *
+     * Documents whose match is missing or whose selected claim subset is empty are
+     * dropped — passing them downstream would either fail at [PresentationMatch.match.copy]
+     * time or produce empty disclosures the verifier didn't ask for.
+     */
+    fun createSelections(
+        items: List<RequestDocumentItemUi>,
+        matches: List<PresentationMatch>,
+    ): List<PresentationSelection> {
+        val matchesByDocId = matches.associateBy { it.documentId }
 
-                is ExpandableListItemUi.NestedListItem -> nestedItems.flatMap { it.collectSingles() }
+        fun ExpandableListItemUi.collectSelectedItemIds(): List<String> = when (this) {
+            is ExpandableListItemUi.SingleListItem -> {
+                val isSelected = header.trailingContentData is ListItemTrailingContentDataUi.Checkbox &&
+                        (header.trailingContentData as ListItemTrailingContentDataUi.Checkbox)
+                            .checkboxData.isChecked
+                if (isSelected) listOf(header.itemId) else emptyList()
             }
 
-        val groupedByDocument = items.map { document ->
-            document.domainPayload to document.headerUi.nestedItems.flatMap { uiItem ->
-                uiItem.collectSingles()
-                    .distinctBy { listItemDataUi ->
-                        listItemDataUi.header.itemId // Distinct by item ID to prevent duplicate sending of the same group
-                    }
-            }
+            is ExpandableListItemUi.NestedListItem ->
+                nestedItems.flatMap { it.collectSelectedItemIds() }
         }
 
-        // Convert to the format required by DisclosedDocuments
-        val disclosedDocuments: List<DisclosedDocument> =
-            groupedByDocument.mapNotNull { (documentPayload, selectedItemsForDocument) ->
+        return items.mapNotNull { document ->
+            val docId = document.domainPayload.docId
+            val match = matchesByDocId[docId] ?: return@mapNotNull null
 
-                val mDocItems: MutableList<MsoMdocItem> = mutableListOf()
-                val sdJwtItems: MutableList<SdJwtVcItem> = mutableListOf()
+            val selectedIds = document.headerUi.nestedItems
+                .flatMap { it.collectSelectedItemIds() }
+                .toSet()
 
-                selectedItemsForDocument.forEach { selectedItem ->
+            if (selectedIds.isEmpty()) return@mapNotNull null
 
-                    val selectedItemId = selectedItem.header.itemId
-
-                    when (documentPayload.domainDocFormat) {
-
-                        is DomainDocumentFormat.SdJwtVc -> sdJwtItems.add(
-                            SdJwtVcItem(
-                                path = ClaimPathDomain.toSdJwtVcPath(selectedItemId)
-                            )
-                        )
-
-                        is DomainDocumentFormat.MsoMdoc -> {
-                            val elementIdentifier = ClaimPathDomain.toElementIdentifier(
-                                selectedItemId
-                            )
-
-                            val nameSpace = ClaimPathDomain.toNameSpace(selectedItemId)
-
-                            mDocItems.add(
-                                MsoMdocItem(
-                                    namespace = nameSpace,
-                                    elementIdentifier = elementIdentifier
-                                )
-                            )
-                        }
+            val selectedClaims = match.requestedClaims
+                .filter { req ->
+                    val requestedPath = req.toClaimPath()
+                    // Resolve each selected UI id back to its typed storage path and check
+                    // whether the requested path matches it under §7.1 semantics. A wildcard
+                    // request like `["nationalities", null]` is considered selected when the
+                    // user keeps any of its per-element children (`["nationalities", "0"]`,
+                    // `["nationalities", "1"]`, ...) — raw string equality would miss those.
+                    selectedIds.any { id ->
+                        val storagePath = ClaimPathDomain.parseFromId(id, docId, requestedPath.type)
+                        storagePath != null && requestedPath.matches(storagePath)
                     }
                 }
+                .toSet()
 
-                val disclosedItems = mDocItems
-                    .distinctBy {
-                        it.namespace to it.elementIdentifier
-                    } + sdJwtItems
+            if (selectedClaims.isEmpty()) return@mapNotNull null
 
-                return@mapNotNull if (disclosedItems.isNotEmpty()) {
-                    DisclosedDocument(
-                        documentId = documentPayload.docId,
-                        disclosedItems = disclosedItems,
-                        keyUnlockData = null
-                    )
-                } else {
-                    null
-                }
-            }
-
-        return DisclosedDocuments(disclosedDocuments)
+            PresentationSelection(
+                match = match.match,
+                documentId = match.documentId,
+                credentialId = match.credentialId,
+                selectedClaims = selectedClaims,
+                keyUnlockData = null,
+            )
+        }
     }
 }

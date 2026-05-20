@@ -20,6 +20,7 @@ import eu.europa.ec.businesslogic.extension.safeAsync
 import eu.europa.ec.businesslogic.provider.UuidProvider
 import eu.europa.ec.commonfeature.interactor.ScopedPresentationInteractor
 import eu.europa.ec.commonfeature.interactor.ScopedPresentationInteractorDelegate
+import eu.europa.ec.commonfeature.ui.request.model.CombinationUi
 import eu.europa.ec.commonfeature.ui.request.model.RequestDocumentItemUi
 import eu.europa.ec.commonfeature.ui.request.transformer.RequestTransformer
 import eu.europa.ec.corelogic.controller.TransferEventPartialState
@@ -30,10 +31,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.mapNotNull
 
 sealed class ProximityRequestInteractorPartialState {
+    /**
+     * One entry per credential_sets combination — for proximity (ISO 18013-5) this list
+     * is always size 1 since proximity doesn't carry DCQL alternatives. We keep the
+     * combinations contract to share the `RequestScreen` UI with `presentation-feature`.
+     */
     data class Success(
         val verifierName: String? = null,
         val verifierIsTrusted: Boolean,
-        val requestDocuments: List<RequestDocumentItemUi>
+        val combinations: List<CombinationUi>,
     ) : ProximityRequestInteractorPartialState()
 
     data class NoData(
@@ -48,7 +54,17 @@ sealed class ProximityRequestInteractorPartialState {
 interface ProximityRequestInteractor : ScopedPresentationInteractor {
     fun getRequestDocuments(): Flow<ProximityRequestInteractorPartialState>
     fun stopPresentation()
-    fun updateRequestedDocuments(items: List<RequestDocumentItemUi>)
+
+    /**
+     * Translate the active-combination items into `PresentationSelection`s and publish
+     * them to wallet-core. For proximity [activeCombinationIndex] is always `0` but the
+     * signature mirrors `PresentationRequestInteractor` to share the upstream
+     * `RequestViewModel` plumbing.
+     */
+    fun updateRequestedDocuments(
+        items: List<RequestDocumentItemUi>,
+        activeCombinationIndex: Int,
+    )
 }
 
 class ProximityRequestInteractorImpl(
@@ -66,30 +82,32 @@ class ProximityRequestInteractorImpl(
         walletCorePresentationController.events.mapNotNull { response ->
             when (response) {
                 is TransferEventPartialState.RequestReceived -> {
-                    if (response.requestData.all { it.requestedItems.isEmpty() }) {
+                    if (response.requestData.all { it.requestedClaims.isEmpty() }) {
                         ProximityRequestInteractorPartialState.NoData(
                             verifierName = response.verifierName,
                             verifierIsTrusted = response.verifierIsTrusted,
                         )
                     } else {
-                        val documentsDomain = RequestTransformer.transformToDomainItems(
-                            storageDocuments = walletCoreDocumentsController.getAllIssuedDocuments(),
-                            requestDocuments = response.requestData,
-                            resourceProvider = resourceProvider,
-                            uuidProvider = uuidProvider
-                        ).getOrThrow()
-                            .filterNot {
-                                walletCoreDocumentsController.isDocumentRevoked(it.docId)
-                            }
+                        val storageDocuments = walletCoreDocumentsController.getAllIssuedDocuments()
+                        val revokedDocumentIds = storageDocuments
+                            .map { it.id }
+                            .filter { walletCoreDocumentsController.isDocumentRevoked(it) }
+                            .toSet()
 
-                        if (documentsDomain.isNotEmpty()) {
+                        val combinationsUi = RequestTransformer.transformToCombinations(
+                            storageDocuments = storageDocuments,
+                            resourceProvider = resourceProvider,
+                            uuidProvider = uuidProvider,
+                            combinations = response.combinations,
+                            revokedDocumentIds = revokedDocumentIds,
+                        ).getOrThrow()
+                            .filter { it.items.isNotEmpty() }
+
+                        if (combinationsUi.isNotEmpty()) {
                             ProximityRequestInteractorPartialState.Success(
                                 verifierName = response.verifierName,
                                 verifierIsTrusted = response.verifierIsTrusted,
-                                requestDocuments = RequestTransformer.transformToUiItems(
-                                    documentsDomain = documentsDomain,
-                                    resourceProvider = resourceProvider,
-                                )
+                                combinations = combinationsUi,
                             )
                         } else {
                             ProximityRequestInteractorPartialState.NoData(
@@ -120,8 +138,16 @@ class ProximityRequestInteractorImpl(
         walletCorePresentationController.stopPresentation()
     }
 
-    override fun updateRequestedDocuments(items: List<RequestDocumentItemUi>) {
-        val disclosedDocuments = RequestTransformer.createDisclosedDocuments(items)
-        walletCorePresentationController.updateRequestedDocuments(disclosedDocuments.toMutableList())
+    override fun updateRequestedDocuments(
+        items: List<RequestDocumentItemUi>,
+        activeCombinationIndex: Int,
+    ) {
+        val combinations = walletCorePresentationController.requestedCombinations.orEmpty()
+        val matches = combinations
+            .getOrNull(activeCombinationIndex)
+            ?.matches
+            .orEmpty()
+        val selections = RequestTransformer.createSelections(items = items, matches = matches)
+        walletCorePresentationController.updateRequestedDocuments(selections.toMutableList())
     }
 }

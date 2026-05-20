@@ -27,6 +27,8 @@ import eu.europa.ec.commonfeature.util.transformPathsToDomainClaims
 import eu.europa.ec.corelogic.controller.WalletCoreDocumentsController
 import eu.europa.ec.corelogic.controller.WalletCorePresentationController
 import eu.europa.ec.corelogic.extension.toClaimPath
+import eu.europa.ec.corelogic.extension.toClaimPaths
+import eu.europa.ec.corelogic.model.ClaimPathDomain.Companion.matches
 import eu.europa.ec.eudi.wallet.document.IssuedDocument
 import eu.europa.ec.resourceslogic.R
 import eu.europa.ec.resourceslogic.provider.ResourceProvider
@@ -90,14 +92,24 @@ class PresentationSuccessInteractorImpl(
 
             val isVerified = walletCorePresentationController.verifierIsTrusted == true
 
-            walletCorePresentationController.disclosedDocuments?.forEach { disclosedDocument ->
+            walletCorePresentationController.disclosedDocuments?.forEach { selection ->
                 try {
-                    val documentId = disclosedDocument.documentId
+                    val documentId = selection.documentId
                     val document =
                         walletCoreDocumentsController.getDocumentById(documentId = documentId) as IssuedDocument
 
-                    val disclosedClaimPaths = disclosedDocument.disclosedItems.map {
-                        it.toClaimPath()
+                    // Expand the requested claim paths to the concrete storage paths the
+                    // document actually holds, using the same wildcard-aware [matches]
+                    // semantics as the request screen. A wildcard request like
+                    // `["nationalities", null]` would otherwise hit no storage leaf and the
+                    // success screen would render empty — instead it expands to the array
+                    // envelope plus every per-element child (`["nationalities", "0"]`,
+                    // `["nationalities", "1"]`, ...). Concrete index requests like
+                    // `["nationalities", 0]` expand to themselves plus the ancestor envelope.
+                    val storagePaths = document.data.claims.flatMap { it.toClaimPaths() }
+                    val requestedPaths = selection.selectedClaims.map { it.toClaimPath() }
+                    val disclosedClaimPaths = storagePaths.filter { available ->
+                        requestedPaths.any { requested -> requested.matches(available) }
                     }
 
                     val disclosedClaims = transformPathsToDomainClaims(

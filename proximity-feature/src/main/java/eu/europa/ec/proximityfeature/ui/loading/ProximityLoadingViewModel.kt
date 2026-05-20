@@ -126,27 +126,30 @@ class ProximityLoadingViewModel(
     }
 
     private fun sendRequestedDocuments(event: Event) {
+        // sendRequestedDocuments is suspend (it now drives a suspend wallet-core
+        // generateResponse), so bridge through the ViewModel's scope.
+        viewModelScope.launch {
+            when (val result = interactor.sendRequestedDocuments()) {
+                is ProximityLoadingSendRequestedDocumentPartialState.Success -> { /*no op*/
+                }
 
-        when (val result = interactor.sendRequestedDocuments()) {
-            is ProximityLoadingSendRequestedDocumentPartialState.Success -> { /*no op*/
-            }
-
-            is ProximityLoadingSendRequestedDocumentPartialState.Failure -> {
-                setState {
-                    copy(
-                        error = ContentErrorConfig(
-                            onRetry = { setEvent(event) },
-                            errorSubTitle = result.error,
-                            onCancel = {
-                                setEvent(Event.DismissError)
-                                doNavigation(
-                                    NavigationType.PopTo(
-                                        getPreviousScreen()
+                is ProximityLoadingSendRequestedDocumentPartialState.Failure -> {
+                    setState {
+                        copy(
+                            error = ContentErrorConfig(
+                                onRetry = { setEvent(event) },
+                                errorSubTitle = result.error,
+                                onCancel = {
+                                    setEvent(Event.DismissError)
+                                    doNavigation(
+                                        NavigationType.PopTo(
+                                            getPreviousScreen()
+                                        )
                                     )
-                                )
-                            }
+                                }
+                            )
                         )
-                    )
+                    }
                 }
             }
         }

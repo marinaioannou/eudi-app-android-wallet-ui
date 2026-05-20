@@ -18,36 +18,47 @@ package eu.europa.ec.corelogic.extension
 
 import eu.europa.ec.corelogic.model.ClaimPathDomain
 import eu.europa.ec.corelogic.model.ClaimType
+import eu.europa.ec.eudi.sdjwt.vc.ClaimPathElement
 import eu.europa.ec.eudi.wallet.document.format.DocumentClaim
 import eu.europa.ec.eudi.wallet.document.format.MsoMdocClaim
 import eu.europa.ec.eudi.wallet.document.format.SdJwtVcClaim
 
 /**
- * Converts a [DocumentClaim] to a list of [ClaimPathDomain]s.
+ * Polymorphic string identifier for a [DocumentClaim], for UI keys / look-ups that
+ * pre-date the typed [ClaimPathElement] model:
  *
- * This function recursively traverses the claim structure to generate a list of paths,
- * where each path leads to a specific claim. Each path is represented as a list of strings,
- * with each string being an identifier of a claim in the hierarchy.
+ *  - [SdJwtVcClaim] -> `pathElement.toString()` (object keys verbatim, array indices as
+ *    their integer string, [ClaimPathElement.AllArrayElements] as the literal `"null"`).
+ *  - [MsoMdocClaim] -> `dataElementName`.
+ */
+val DocumentClaim.identifierString: String
+    get() = when (this) {
+        is SdJwtVcClaim -> pathElement.toString()
+        is MsoMdocClaim -> dataElementName
+    }
+
+/**
+ * Recursively expands a [DocumentClaim] into the list of leaf paths the wallet stores
+ * for it, with each path element typed per OpenID4VP §7.1.
  *
- * @param parentPath The path of the parent claim, used for recursive calls to build up the full path. Defaults to an empty list.
- * @return A list of [ClaimPathDomain]s representing the paths to each leaf claim in the [DocumentClaim] structure.
+ * For [SdJwtVcClaim]s:
+ *  - The claim's own [SdJwtVcClaim.pathElement] is appended to [parentPath].
+ *  - When the claim has no [SdJwtVcClaim.children], the resulting path is a leaf.
+ *  - Otherwise we recurse into every child — including children whose value is a
+ *    `Collection<*>` such as a `nationalities` array, where the children carry typed
+ *    [ClaimPathElement.ArrayElement] entries. Per-element addressing therefore appears
+ *    end-to-end in the path list.
  *
- * For [SdJwtVcClaim]s, the function will:
- *  - Append the current claim's identifier to the `parentPath` to form the `currentPath`.
- *  - If the claim is a leaf node (has no children or its value is a collection), a single [ClaimPathDomain] is created with the `currentPath`.
- *  - If the claim has children, it recursively calls `toClaimPaths` on each child, passing the `currentPath`, and flattens the resulting lists of paths.
- *
- * For [MsoMdocClaim]s, the function will:
- * - Create a [ClaimPathDomain] with a list containing only the claim's identifier. The path does not include the namespace.
- * - The type of the returned [ClaimPathDomain] will be [ClaimType.MsoMdoc], which includes the claim's namespace.
+ * For [MsoMdocClaim]s, the path is a single [ClaimPathElement.Claim] holding the
+ * `dataElementName`; the namespace is carried in [ClaimType.MsoMdoc].
  */
 fun DocumentClaim.toClaimPaths(
-    parentPath: List<String> = emptyList()
+    parentPath: List<ClaimPathElement> = emptyList()
 ): List<ClaimPathDomain> {
     return when (this) {
         is SdJwtVcClaim -> {
-            val currentPath: List<String> = parentPath + this.identifier
-            if (children.isEmpty() || this.value is Collection<*>) {
+            val currentPath: List<ClaimPathElement> = parentPath + this.pathElement
+            if (children.isEmpty()) {
                 listOf(ClaimPathDomain(value = currentPath, type = ClaimType.SdJwtVc))
             } else {
                 children.flatMap { child ->
@@ -59,7 +70,7 @@ fun DocumentClaim.toClaimPaths(
         is MsoMdocClaim -> {
             listOf(
                 ClaimPathDomain(
-                    value = listOf(this.identifier),
+                    value = listOf(ClaimPathElement.Claim(this.dataElementName)),
                     type = ClaimType.MsoMdoc(this.nameSpace)
                 )
             )

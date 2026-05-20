@@ -23,11 +23,13 @@ import eu.europa.ec.businesslogic.provider.UuidProvider
 import eu.europa.ec.businesslogic.util.safeLet
 import eu.europa.ec.businesslogic.util.toDateFormatted
 import eu.europa.ec.corelogic.extension.getLocalizedClaimName
+import eu.europa.ec.corelogic.extension.identifierString
 import eu.europa.ec.corelogic.extension.removeEmptyGroups
 import eu.europa.ec.corelogic.extension.sortRecursivelyBy
 import eu.europa.ec.corelogic.model.ClaimDomain
 import eu.europa.ec.corelogic.model.ClaimPathDomain
 import eu.europa.ec.corelogic.model.ClaimType
+import eu.europa.ec.eudi.sdjwt.vc.ClaimPathElement
 import eu.europa.ec.eudi.wallet.document.IssuedDocument
 import eu.europa.ec.eudi.wallet.document.format.DocumentClaim
 import eu.europa.ec.eudi.wallet.document.format.MsoMdocClaim
@@ -39,6 +41,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import kotlin.collections.first
 import kotlin.uuid.ExperimentalUuidApi
 
 fun extractValueFromDocumentOrEmpty(
@@ -46,7 +49,7 @@ fun extractValueFromDocumentOrEmpty(
     key: String,
 ): String {
     return document.data.claims
-        .firstOrNull { it.identifier == key }
+        .firstOrNull { it.identifierString == key }
         ?.value
         ?.toString()
         ?: ""
@@ -133,7 +136,13 @@ fun createKeyValue(
                 ClaimDomain.Group(
                     key = groupKey,
                     displayTitle = displayTitle,
-                    path = ClaimPathDomain(listOf(uuidProvider.provideUuid()), disclosurePath.type),
+                    // The path on synthetic UI-only groups is just a uniqueness handle —
+                    // it is never matched against a real disclosure path. We wrap the UUID
+                    // in a `Claim` element only to satisfy the typed `ClaimPathElement` list.
+                    path = ClaimPathDomain(
+                        listOf(ClaimPathElement.Claim(uuidProvider.provideUuid())),
+                        disclosurePath.type,
+                    ),
                     items = children
                 )
             )
@@ -227,8 +236,10 @@ fun createKeyValue(
                                     )
                                 } $position",
                                 path = ClaimPathDomain(
-                                    listOf(uuidProvider.provideUuid()),
-                                    disclosurePath.type
+                                    // Synthetic UUID-only path for a UI sub-group; never
+                                    // matched against a real disclosure path.
+                                    listOf(ClaimPathElement.Claim(uuidProvider.provideUuid())),
+                                    disclosurePath.type,
                                 ),
                                 items = entryChildren
                             )
@@ -325,16 +336,20 @@ private fun insertPath(
 
     val userLocale = resourceProvider.getLocale()
 
-    val key = path.value.first()
+    // `key` is a typed ClaimPathElement: object key, array index, or wildcard.
+    val key: ClaimPathElement = path.value.first()
+    // String view of the path element, used wherever the tree / metadata layer still
+    // identifies nodes by string (UI keys, group identifiers, metadata path matching).
+    val keyString: String = key.toString()
 
     val existingNode = tree.find {
         when (val type = disclosurePath.type) {
             is ClaimType.MsoMdoc -> {
-                it.key == key && it.nameSpace == type.namespace
+                it.key == keyString && it.nameSpace == type.namespace
             }
 
             is ClaimType.SdJwtVc -> {
-                it.key == key
+                it.key == keyString
             }
 
             is ClaimType.Unknown -> {
@@ -348,11 +363,11 @@ private fun insertPath(
             is ClaimType.MsoMdoc -> {
                 claims
                     .filterIsInstance<MsoMdocClaim>()
-                    .find { it.identifier == key && it.nameSpace == type.namespace }
+                    .find { it.dataElementName == keyString && it.nameSpace == type.namespace }
             }
 
             is ClaimType.SdJwtVc -> {
-                claims.find { it.identifier == key }
+                claims.filterIsInstance<SdJwtVcClaim>().find { it.pathElement == key }
             }
 
             is ClaimType.Unknown -> null
@@ -366,7 +381,7 @@ private fun insertPath(
 
                 createKeyValue(
                     item = safeClaimValue,
-                    groupKey = currentClaim.identifier,
+                    groupKey = currentClaim.identifierString,
                     resourceProvider = resourceProvider,
                     uuidProvider = uuidProvider,
                     claimMetaData = currentClaim.issuerMetadata,
@@ -381,8 +396,7 @@ private fun insertPath(
         }
     } else {
         // Group node (Intermediate)
-        val childClaims =
-            (claims.find { key == it.identifier } as? SdJwtVcClaim)?.children ?: claims
+        val childClaims = (currentClaim as? SdJwtVcClaim)?.children ?: claims
         val updatedNode = if (existingNode is ClaimDomain.Group) {
             // Update existing group by inserting the next path segment into its items
             existingNode.copy(
@@ -398,11 +412,11 @@ private fun insertPath(
         } else {
             // Create a new group and insert the next path segment
             ClaimDomain.Group(
-                key = currentClaim?.identifier ?: key,
+                key = currentClaim?.identifierString ?: keyString,
                 displayTitle = getReadableNameFromIdentifier(
                     claimMetaData = currentClaim?.issuerMetadata,
                     userLocale = userLocale,
-                    fallback = currentClaim?.identifier ?: key
+                    fallback = currentClaim?.identifierString ?: keyString
                 ),
                 path = ClaimPathDomain(
                     disclosurePath.value.take((disclosurePath.value.size - path.value.size) + 1),
@@ -423,11 +437,11 @@ private fun insertPath(
         tree.filter {
             when (val type = disclosurePath.type) {
                 is ClaimType.MsoMdoc -> {
-                    it.key != key || it.nameSpace != type.namespace
+                    it.key != keyString || it.nameSpace != type.namespace
                 }
 
                 is ClaimType.SdJwtVc -> {
-                    it.key != key
+                    it.key != keyString
                 }
 
                 is ClaimType.Unknown -> {

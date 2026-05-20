@@ -26,6 +26,7 @@ import eu.europa.ec.corelogic.controller.WalletCoreDocumentsController
 import eu.europa.ec.corelogic.extension.getLocalizedDocumentName
 import eu.europa.ec.corelogic.extension.sortRecursivelyBy
 import eu.europa.ec.corelogic.model.ClaimDomain
+import eu.europa.ec.eudi.sdjwt.vc.ClaimPathElement
 import eu.europa.ec.corelogic.model.ClaimPathDomain.Companion.toClaimPathDomain
 import eu.europa.ec.corelogic.model.ClaimType
 import eu.europa.ec.corelogic.model.TransactionLogDataDomain
@@ -211,7 +212,9 @@ class TransactionDetailsInteractorImpl(
                     val itemPath = when (presentedDocument.format) {
                         is MsoMdocFormat -> listOf(elementIdentifier)
                         is SdJwtVcFormat -> presentedClaim.path
-                    }.toClaimPathDomain(type = claimType)
+                    }
+                        .map { ClaimPathElement.Claim(it) }
+                        .toClaimPathDomain(type = claimType)
 
 
                     createKeyValue(

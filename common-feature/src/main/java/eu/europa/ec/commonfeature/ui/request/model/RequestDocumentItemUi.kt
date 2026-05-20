@@ -48,3 +48,20 @@ data class DocumentPayloadDomain(
     val domainDocFormat: DomainDocumentFormat,
     val docClaimsDomain: List<ClaimDomain>,
 )
+
+/**
+ * One page of the request screen's
+ * [HorizontalPager][androidx.compose.foundation.pager.HorizontalPager] — i.e. the UI
+ * projection of a single
+ * [PresentationCombination][eu.europa.ec.corelogic.model.PresentationCombination].
+ *
+ * Each page renders [items] using the same vertical list the no-alternatives flow always
+ * used; the pager just stacks several of them when the verifier sent `credential_sets`.
+ *
+ * Per-page check state is preserved across page swipes by keeping every combination's
+ * [items] in the view-model's state and copying back the active one on each user
+ * interaction. See `RequestViewModel.State.combinations`.
+ */
+data class CombinationUi(
+    val items: List<RequestDocumentItemUi>,
+)

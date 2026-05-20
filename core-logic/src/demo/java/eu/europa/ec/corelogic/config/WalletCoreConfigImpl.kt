@@ -19,12 +19,15 @@ package eu.europa.ec.corelogic.config
 import android.content.Context
 import eu.europa.ec.corelogic.BuildConfig
 import eu.europa.ec.corelogic.model.DocumentIdentifier
+import eu.europa.ec.eudi.iso18013.transfer.response.ReaderAuthPolicy
 import eu.europa.ec.eudi.wallet.EudiWalletConfig
 import eu.europa.ec.eudi.wallet.document.CreateDocumentSettings.CredentialPolicy
 import eu.europa.ec.eudi.wallet.issue.openid4vci.OpenId4VciManager
 import eu.europa.ec.eudi.wallet.issue.openid4vci.dpop.DPopConfig
 import eu.europa.ec.eudi.wallet.transfer.openId4vp.ClientIdScheme
 import eu.europa.ec.eudi.wallet.transfer.openId4vp.Format
+import eu.europa.ec.eudi.wallet.zkp.LongfellowCircuits
+import eu.europa.ec.eudi.wallet.zkp.LongfellowZkSystemRepository
 import eu.europa.ec.resourceslogic.R
 import java.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -68,6 +71,14 @@ internal class WalletCoreConfigImpl(
                         withEnabled(true)
                     }
 
+                    configureZkp(
+                        zkSystemRepository = LongfellowZkSystemRepository(
+                            circuits = LongfellowCircuits.get(context)
+                        ).build()
+                    )
+
+                    configureReaderAuthPolicy(ReaderAuthPolicy.DoNotEnforce)
+
                     configureReaderTrustStore(
                         context,
                         R.raw.pidissuerca02_cz,
@@ -78,7 +89,9 @@ internal class WalletCoreConfigImpl(
                         R.raw.pidissuerca02_pt,
                         R.raw.pidissuerca02_ut,
                         R.raw.dc4eu,
-                        R.raw.r45_staging
+                        R.raw.r45_staging,
+                        R.raw.multipaz,
+                        R.raw.scytales
                     )
                 }
             }
