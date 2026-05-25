@@ -445,6 +445,7 @@ fun mockedMdocPresentationMatch(
         match = mock(org.multipaz.presentment.CredentialPresentmentSetOptionMemberMatch::class.java),
         documentId = documentId,
         credentialId = credentialId,
+        queryId = null,
         requestedClaims = requestedClaims,
     )
 }

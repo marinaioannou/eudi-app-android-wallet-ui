@@ -16,6 +16,7 @@
 
 package eu.europa.ec.corelogic.model
 
+import org.multipaz.presentment.CredentialMatchSourceOpenID4VP
 import org.multipaz.presentment.CredentialPresentmentSetOptionMemberMatch
 import org.multipaz.request.RequestedClaim
 import org.multipaz.securearea.KeyUnlockData
@@ -46,6 +47,7 @@ data class PresentationMatch(
     val match: CredentialPresentmentSetOptionMemberMatch,
     val documentId: String,
     val credentialId: String,
+    val queryId: String?,
     val requestedClaims: Set<RequestedClaim>,
 ) {
     companion object {
@@ -55,6 +57,13 @@ data class PresentationMatch(
                 match = match,
                 documentId = match.credential.document.identifier,
                 credentialId = match.credential.identifier,
+                // OpenID4VP DCQL query id when the match originated from a DCQL request;
+                // null otherwise (e.g. proximity ISO 18013-5). Used to distinguish two
+                // matches that target the same physical credential via different queries
+                // (multi-query DCQL with same doctype) — without this, downstream
+                // deduplication by (documentId, credentialId) silently drops one match.
+                queryId = (match.source as? CredentialMatchSourceOpenID4VP)
+                    ?.credentialQuery?.id,
                 requestedClaims = match.claims.keys,
             )
     }
@@ -74,6 +83,7 @@ data class PresentationSelection(
     val match: CredentialPresentmentSetOptionMemberMatch,
     val documentId: String,
     val credentialId: String,
+    val queryId: String?,
     val selectedClaims: Set<RequestedClaim>,
     val keyUnlockData: KeyUnlockData? = null,
 )

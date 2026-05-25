@@ -47,6 +47,13 @@ data class DocumentPayloadDomain(
     val docId: DocumentId,
     val domainDocFormat: DomainDocumentFormat,
     val docClaimsDomain: List<ClaimDomain>,
+    /**
+     * The originating DCQL query id (null for non-DCQL flows such as ISO 18013-5
+     * proximity). Distinguishes two payloads that point to the same physical document
+     * but originate from different queries — needed for downstream lookup when the
+     * verifier sent multiple credential queries targeting the same doctype.
+     */
+    val queryId: String? = null,
 )
 
 /**

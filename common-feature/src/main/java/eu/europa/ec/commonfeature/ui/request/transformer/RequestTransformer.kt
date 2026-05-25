@@ -99,7 +99,8 @@ object RequestTransformer {
                         domainDocFormat = DomainDocumentFormat.getFormat(
                             format = storageDocument.format,
                         ),
-                        docClaimsDomain = domainClaims
+                        docClaimsDomain = domainClaims,
+                        queryId = presentationMatch.queryId,
                     )
                 )
             }
@@ -192,7 +193,12 @@ object RequestTransformer {
         items: List<RequestDocumentItemUi>,
         matches: List<PresentationMatch>,
     ): List<PresentationSelection> {
-        val matchesByDocId = matches.associateBy { it.documentId }
+        // Two PresentationMatches may share the same documentId (and even the same
+        // credentialId) when the verifier sent multiple DCQL queries targeting the
+        // same doctype — each query produces an independent match against the same
+        // physical credential. Key the lookup by (documentId, queryId) so both
+        // matches survive; a documentId-only key would silently drop one.
+        val matchesByKey = matches.associateBy { it.documentId to it.queryId }
 
         fun ExpandableListItemUi.collectSelectedItemIds(): List<String> = when (this) {
             is ExpandableListItemUi.SingleListItem -> {
@@ -208,7 +214,8 @@ object RequestTransformer {
 
         return items.mapNotNull { document ->
             val docId = document.domainPayload.docId
-            val match = matchesByDocId[docId] ?: return@mapNotNull null
+            val queryId = document.domainPayload.queryId
+            val match = matchesByKey[docId to queryId] ?: return@mapNotNull null
 
             val selectedIds = document.headerUi.nestedItems
                 .flatMap { it.collectSelectedItemIds() }
@@ -237,6 +244,7 @@ object RequestTransformer {
                 match = match.match,
                 documentId = match.documentId,
                 credentialId = match.credentialId,
+                queryId = match.queryId,
                 selectedClaims = selectedClaims,
                 keyUnlockData = null,
             )

@@ -339,13 +339,16 @@ class WalletCorePresentationControllerImpl(
                         val combinations = success.buildCombinations()
                         requestedCombinations = combinations
                         // Flat list is the union of every match across every combination,
-                        // deduplicated by (documentId, credentialId). Order follows the
-                        // first occurrence in tree order so callers that still consume the
+                        // deduplicated by (documentId, credentialId, queryId). Including
+                        // queryId preserves two matches that share the same physical
+                        // credential but originate from different DCQL queries (multi-
+                        // query DCQL with same doctype). Order follows the first
+                        // occurrence in tree order so callers that still consume the
                         // flat list (e.g. proximity success interactor, key-unlock lookup)
                         // see a stable ordering.
                         val matches = combinations
                             .flatMap { it.matches }
-                            .distinctBy { it.documentId to it.credentialId }
+                            .distinctBy { Triple(it.documentId, it.credentialId, it.queryId) }
                         requestedMatches = matches
 
                         TransferEventPartialState.RequestReceived(
@@ -424,7 +427,12 @@ class WalletCorePresentationControllerImpl(
                                 disclosedDocuments?.addOrReplace(
                                     value = selection.copy(keyUnlockData = kud),
                                     replaceCondition = { other ->
-                                        other.credentialId == selection.credentialId
+                                        // Two selections may share the same credentialId
+                                        // when the verifier sent multiple DCQL queries
+                                        // targeting the same credential — include queryId
+                                        // so we replace only the matching one.
+                                        other.credentialId == selection.credentialId &&
+                                            other.queryId == selection.queryId
                                     }
                                 )
                             }
