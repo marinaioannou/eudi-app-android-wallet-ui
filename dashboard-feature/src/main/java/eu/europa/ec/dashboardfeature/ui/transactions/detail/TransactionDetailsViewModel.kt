@@ -24,6 +24,7 @@ import eu.europa.ec.resourceslogic.R
 import eu.europa.ec.resourceslogic.provider.ResourceProvider
 import eu.europa.ec.uilogic.component.AppIcons
 import eu.europa.ec.uilogic.component.ListItemTrailingContentDataUi
+import eu.europa.ec.uilogic.component.wrap.ExpandableListItemUi
 import eu.europa.ec.uilogic.component.content.ContentErrorConfig
 import eu.europa.ec.uilogic.extension.toggleExpansionState
 import eu.europa.ec.uilogic.mvi.MviViewModel
@@ -151,46 +152,56 @@ internal class TransactionDetailsViewModel(
 
     private fun expandOrCollapseGroupItem(itemId: String) {
         viewState.value.transactionDetailsUi?.let { safeTransactionDetailsUi ->
-
-            val updatedItems =
-                safeTransactionDetailsUi.transactionDetailsDataShared.dataSharedItems.map { dataSharedItem ->
-                    val newHeader = if (dataSharedItem.header.itemId == itemId) {
-                        val newIsExpanded = !dataSharedItem.isExpanded
-                        val newCollapsed = dataSharedItem.header.copy(
-                            trailingContentData = ListItemTrailingContentDataUi.Icon(
-                                iconData = if (newIsExpanded) {
-                                    AppIcons.KeyboardArrowUp
-                                } else {
-                                    AppIcons.KeyboardArrowDown
-                                }
-                            )
-                        )
-
-                        dataSharedItem.copy(
-                            header = newCollapsed,
-                            isExpanded = newIsExpanded
-                        )
-                    } else {
-                        dataSharedItem
-                    }
-
-                    dataSharedItem.copy(
-                        header = newHeader.header,
-                        isExpanded = newHeader.isExpanded,
-                        nestedItems = newHeader.nestedItems.toggleExpansionState(itemId)
-                    )
-                }
-
             setState {
                 copy(
                     transactionDetailsUi = safeTransactionDetailsUi.copy(
                         transactionDetailsDataShared = safeTransactionDetailsUi.transactionDetailsDataShared.copy(
-                            dataSharedItems = updatedItems
-                        )
+                            dataSharedItems = safeTransactionDetailsUi.transactionDetailsDataShared
+                                .dataSharedItems.toggleGroupItem(itemId)
+                        ),
+                        transactionDetailsDataSigned = safeTransactionDetailsUi.transactionDetailsDataSigned?.copy(
+                            dataSignedItems = safeTransactionDetailsUi.transactionDetailsDataSigned
+                                .dataSignedItems.toggleGroupItem(itemId)
+                        ),
+                        transactionDetailsDataIssued = safeTransactionDetailsUi.transactionDetailsDataIssued?.copy(
+                            dataIssuedItems = safeTransactionDetailsUi.transactionDetailsDataIssued
+                                .dataIssuedItems.toggleGroupItem(itemId)
+                        ),
+                        transactionDetailsDataRequested = safeTransactionDetailsUi.transactionDetailsDataRequested?.copy(
+                            dataRequestedItems = safeTransactionDetailsUi.transactionDetailsDataRequested
+                                .dataRequestedItems.toggleGroupItem(itemId)
+                        ),
+                        transactionDetailsDataDeleted = safeTransactionDetailsUi.transactionDetailsDataDeleted?.copy(
+                            dataDeletedItems = safeTransactionDetailsUi.transactionDetailsDataDeleted
+                                .dataDeletedItems.toggleGroupItem(itemId)
+                        ),
                     )
                 )
             }
         }
+    }
+
+    /**
+     * Toggles the expansion state of the group whose header matches [itemId] (flipping its trailing
+     * chevron) and recurses into nested groups. Applied uniformly to every data section.
+     */
+    private fun List<ExpandableListItemUi.NestedListItem>.toggleGroupItem(
+        itemId: String,
+    ): List<ExpandableListItemUi.NestedListItem> = map { item ->
+        val toggled = if (item.header.itemId == itemId) {
+            val newIsExpanded = !item.isExpanded
+            item.copy(
+                header = item.header.copy(
+                    trailingContentData = ListItemTrailingContentDataUi.Icon(
+                        iconData = if (newIsExpanded) AppIcons.KeyboardArrowUp else AppIcons.KeyboardArrowDown
+                    )
+                ),
+                isExpanded = newIsExpanded,
+            )
+        } else {
+            item
+        }
+        toggled.copy(nestedItems = toggled.nestedItems.toggleExpansionState(itemId))
     }
 
 }

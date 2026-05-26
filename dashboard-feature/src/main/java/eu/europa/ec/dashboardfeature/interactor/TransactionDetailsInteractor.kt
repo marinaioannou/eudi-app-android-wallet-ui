@@ -16,31 +16,27 @@
 
 package eu.europa.ec.dashboardfeature.interactor
 
+import android.text.format.Formatter
 import eu.europa.ec.businesslogic.extension.safeAsync
 import eu.europa.ec.businesslogic.provider.UuidProvider
 import eu.europa.ec.businesslogic.util.FULL_DATETIME_PATTERN
 import eu.europa.ec.businesslogic.util.formatLocalDateTime
-import eu.europa.ec.commonfeature.extension.toExpandableListItems
-import eu.europa.ec.commonfeature.util.createKeyValue
 import eu.europa.ec.corelogic.controller.WalletCoreDocumentsController
-import eu.europa.ec.corelogic.extension.getLocalizedDocumentName
-import eu.europa.ec.corelogic.extension.sortRecursivelyBy
-import eu.europa.ec.corelogic.model.ClaimDomain
-import eu.europa.ec.eudi.sdjwt.vc.ClaimPathElement
-import eu.europa.ec.corelogic.model.ClaimPathDomain.Companion.toClaimPathDomain
-import eu.europa.ec.corelogic.model.ClaimType
 import eu.europa.ec.corelogic.model.TransactionLogDataDomain
 import eu.europa.ec.corelogic.model.TransactionLogDataDomain.Companion.getTransactionTypeLabel
 import eu.europa.ec.dashboardfeature.ui.transactions.detail.model.TransactionDetailsCardUi
+import eu.europa.ec.dashboardfeature.ui.transactions.detail.model.TransactionDetailsDataDeletedHolderUi
+import eu.europa.ec.dashboardfeature.ui.transactions.detail.model.TransactionDetailsDataIssuedHolderUi
+import eu.europa.ec.dashboardfeature.ui.transactions.detail.model.TransactionDetailsDataRequestedHolderUi
 import eu.europa.ec.dashboardfeature.ui.transactions.detail.model.TransactionDetailsDataSharedHolderUi
+import eu.europa.ec.dashboardfeature.ui.transactions.detail.model.TransactionDetailsDataSignedHolderUi
 import eu.europa.ec.dashboardfeature.ui.transactions.detail.model.TransactionDetailsUi
 import eu.europa.ec.dashboardfeature.ui.transactions.model.TransactionStatusUi
 import eu.europa.ec.dashboardfeature.ui.transactions.model.TransactionStatusUi.Companion.toUiText
 import eu.europa.ec.dashboardfeature.ui.transactions.model.toTransactionStatusUi
-import eu.europa.ec.eudi.wallet.document.format.MsoMdocFormat
-import eu.europa.ec.eudi.wallet.document.format.SdJwtVcFormat
-import eu.europa.ec.eudi.wallet.transactionLogging.TransactionLog
-import eu.europa.ec.eudi.wallet.transactionLogging.presentation.PresentedDocument
+import eu.europa.ec.eudi.wallet.transactionLogging.model.ClaimInfo
+import eu.europa.ec.eudi.wallet.transactionLogging.model.ClaimPath
+import eu.europa.ec.eudi.wallet.transactionLogging.model.TransactionResult
 import eu.europa.ec.resourceslogic.R
 import eu.europa.ec.resourceslogic.provider.ResourceProvider
 import eu.europa.ec.uilogic.component.AppIcons
@@ -51,7 +47,6 @@ import eu.europa.ec.uilogic.component.wrap.ExpandableListItemUi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import java.util.Locale
 
 sealed class TransactionDetailsInteractorPartialState {
     data class Success(
@@ -98,39 +93,70 @@ class TransactionDetailsInteractorImpl(
             walletCoreDocumentsController.getTransactionLog(id = transactionId)
                 ?.let { transaction ->
 
-                    val userLocale = resourceProvider.getLocale()
-
                     val transactionUiStatus = transaction.status.toTransactionStatusUi()
                     val transactionUiDate = transaction.creationLocalDateTime.formatLocalDateTime(
                         pattern = FULL_DATETIME_PATTERN
                     )
 
-                    val relyingPartyData: TransactionLog.RelyingParty?
+                    val relyingPartyName: String?
+                    val interactingPartySubtitle: String?
                     val dataShared: List<ExpandableListItemUi.NestedListItem>?
+                    val dataRequested: List<ExpandableListItemUi.NestedListItem>?
+                    val dataSigned: List<ExpandableListItemUi.NestedListItem>?
+                    val dataIssued: List<ExpandableListItemUi.NestedListItem>?
+                    val dataDeleted: List<ExpandableListItemUi.NestedListItem>?
 
                     when (transaction) {
                         is TransactionLogDataDomain.IssuanceLog -> {
-                            //TODO change this once Core supports more transaction types
-                            relyingPartyData = null
+                            // The "interacting party" for an issuance is the credential issuer.
+                            relyingPartyName = transaction.name.takeIf { it.isNotBlank() }
+                            interactingPartySubtitle = null
                             dataShared = null
+                            dataRequested = null
+                            dataSigned = null
+                            dataIssued = transaction.toIssuedNestedItems(resourceProvider)
+                            dataDeleted = null
                         }
 
                         is TransactionLogDataDomain.PresentationLog -> {
-                            relyingPartyData = transaction.relyingParty
+                            relyingPartyName = transaction.relyingPartyName
+                            interactingPartySubtitle = null
+                            dataSigned = null
+                            dataIssued = null
+                            dataDeleted = null
 
-                            dataShared = transaction.documents.toGroupedNestedClaims(
+                            dataShared = transaction.listOfClaimsPresented.toGroupedNestedClaims(
                                 documentSupportingText = resourceProvider.getString(R.string.transaction_details_collapsed_supporting_text),
                                 itemIdentifierPrefix = resourceProvider.getString(R.string.transaction_details_data_shared_prefix_id),
-                                userLocale = userLocale,
-                                resourceProvider = resourceProvider,
-                                uuidProvider = uuidProvider,
+                            )
+
+                            dataRequested = transaction.listOfClaimsRequested.toGroupedNestedClaims(
+                                documentSupportingText = resourceProvider.getString(R.string.transaction_details_collapsed_supporting_text),
+                                itemIdentifierPrefix = resourceProvider.getString(R.string.transaction_details_data_requested_prefix_id),
                             )
                         }
 
                         is TransactionLogDataDomain.SigningLog -> {
-                            //TODO change this once Core supports more transaction types
-                            relyingPartyData = null
+                            // The "interacting party" for a signing is the signing/sealing provider.
+                            relyingPartyName = transaction.name.takeIf { it.isNotBlank() }
+                            interactingPartySubtitle = transaction.interactingPartyType
+                                ?.let { resourceProvider.getString(R.string.transaction_details_signing_interacting_party_type) }
                             dataShared = null
+                            dataRequested = null
+                            dataSigned = transaction.toSignedNestedItems(resourceProvider)
+                            dataIssued = null
+                            dataDeleted = null
+                        }
+
+                        is TransactionLogDataDomain.CredentialDeletionLog -> {
+                            // The party shown for a deletion is the deleted credential's issuer.
+                            relyingPartyName = transaction.issuerName?.takeIf { it.isNotBlank() }
+                            interactingPartySubtitle = null
+                            dataShared = null
+                            dataRequested = null
+                            dataSigned = null
+                            dataIssued = null
+                            dataDeleted = transaction.toDeletedNestedItems(resourceProvider)
                         }
                     }
 
@@ -146,13 +172,37 @@ class TransactionDetailsInteractorImpl(
                                 TransactionStatusUi.Failed -> false
                             },
                             transactionDate = transactionUiDate,
-                            relyingPartyName = relyingPartyData?.name,
-                            relyingPartyIsVerified = relyingPartyData?.isVerified
+                            relyingPartyName = relyingPartyName,
+                            interactingPartySubtitle = interactingPartySubtitle,
+                            transactionFailureReason = (transaction.status as? TransactionResult.NotCompleted)
+                                ?.reason
+                                ?.takeIf { it.isNotBlank() },
+                            // TS10 §3.5 isUserTriggered — shown only for issuance/re-issuance, and only
+                            // when known (null on deferred resolution hides the row).
+                            transactionTriggeredBy = (transaction as? TransactionLogDataDomain.IssuanceLog)
+                                ?.isUserTriggered
+                                ?.let { userTriggered ->
+                                    resourceProvider.getString(
+                                        if (userTriggered) R.string.transaction_details_screen_card_triggered_by_user
+                                        else R.string.transaction_details_screen_card_triggered_by_issuer
+                                    )
+                                }
                         ),
                         transactionDetailsDataShared = TransactionDetailsDataSharedHolderUi(
                             dataSharedItems = dataShared ?: emptyList()
                         ),
-                        transactionDetailsDataSigned = null //TODO change this once Core adds support for it
+                        transactionDetailsDataSigned = dataSigned?.let {
+                            TransactionDetailsDataSignedHolderUi(dataSignedItems = it)
+                        },
+                        transactionDetailsDataIssued = dataIssued?.let {
+                            TransactionDetailsDataIssuedHolderUi(dataIssuedItems = it)
+                        },
+                        transactionDetailsDataRequested = dataRequested?.let {
+                            TransactionDetailsDataRequestedHolderUi(dataRequestedItems = it)
+                        },
+                        transactionDetailsDataDeleted = dataDeleted?.let {
+                            TransactionDetailsDataDeletedHolderUi(dataDeletedItems = it)
+                        },
                     )
 
                     emit(
@@ -183,80 +233,192 @@ class TransactionDetailsInteractorImpl(
         )
     }
 
-    private fun List<PresentedDocument>.toGroupedNestedClaims(
+    /**
+     * Renders a TS10 `listOfClaims*` array as one expandable group per credential, each containing
+     * the raw OpenID4VP §7 claim path pointers as nested items.
+     *
+     * Friendly-name resolution from issuer metadata is intentionally NOT performed here — the log
+     * stores only TS10 wire data (credentialIdentifier + paths). When metadata snapshotting lands
+     * (see task #27), this is the function to enrich.
+     */
+    private fun List<ClaimInfo>.toGroupedNestedClaims(
         documentSupportingText: String,
         itemIdentifierPrefix: String,
-        userLocale: Locale,
-        resourceProvider: ResourceProvider,
-        uuidProvider: UuidProvider
-    ): List<ExpandableListItemUi.NestedListItem> {
-        return this.mapIndexed { index, presentedDocument ->
-            val domainClaims: MutableList<ClaimDomain> = mutableListOf()
-
-            presentedDocument.claims.forEach { presentedClaim ->
-                presentedClaim.value?.let { safePresentedClaimValue ->
-
-                    val elementIdentifier = when (presentedDocument.format) {
-                        is MsoMdocFormat -> presentedClaim.path.last()
-                        is SdJwtVcFormat -> presentedClaim.path.joinToString(".")
-                    }
-
-                    val claimType = when (presentedDocument.format) {
-                        is MsoMdocFormat -> ClaimType.MsoMdoc(
-                            namespace = presentedClaim.path.first()
-                        )
-
-                        is SdJwtVcFormat -> ClaimType.SdJwtVc
-                    }
-
-                    val itemPath = when (presentedDocument.format) {
-                        is MsoMdocFormat -> listOf(elementIdentifier)
-                        is SdJwtVcFormat -> presentedClaim.path
-                    }
-                        .map { ClaimPathElement.Claim(it) }
-                        .toClaimPathDomain(type = claimType)
-
-
-                    createKeyValue(
-                        item = safePresentedClaimValue,
-                        groupKey = elementIdentifier,
-                        disclosurePath = itemPath,
-                        resourceProvider = resourceProvider,
-                        claimMetaData = presentedClaim.metadata,
-                        allItems = domainClaims,
-                        uuidProvider = uuidProvider
+    ): List<ExpandableListItemUi.NestedListItem> = mapIndexed { index, claimInfo ->
+        val uniqueId = itemIdentifierPrefix + index
+        val claimItems = claimInfo.claims
+            .map { it.toDisplayString() }
+            .sortedBy { it.lowercase() }
+            .mapIndexed { claimIndex, claimName ->
+                ExpandableListItemUi.SingleListItem(
+                    header = ListItemDataUi(
+                        itemId = "$uniqueId-$claimIndex",
+                        mainContentData = ListItemMainContentDataUi.Text(text = claimName),
                     )
-                }
+                )
             }
 
-            val uniqueId = itemIdentifierPrefix + index
+        ExpandableListItemUi.NestedListItem(
+            header = ListItemDataUi(
+                itemId = uniqueId,
+                mainContentData = ListItemMainContentDataUi.Text(text = claimInfo.credentialIdentifier),
+                supportingText = documentSupportingText,
+                trailingContentData = ListItemTrailingContentDataUi.Icon(
+                    iconData = AppIcons.KeyboardArrowDown
+                )
+            ),
+            nestedItems = claimItems,
+            isExpanded = false
+        )
+    }
 
+    /**
+     * Builds the issuance "data" section: a single expandable item showing the issued credential
+     * count (issued / requested) and, when expanded, the issued credential type(s) (docType/vct).
+     * TS10 §3.5 issuance logs the credential identifiers and counts only — no individual claims.
+     */
+    private fun TransactionLogDataDomain.IssuanceLog.toIssuedNestedItems(
+        resourceProvider: ResourceProvider,
+    ): List<ExpandableListItemUi.NestedListItem> {
+        return listOf(
             ExpandableListItemUi.NestedListItem(
                 header = ListItemDataUi(
-                    itemId = uniqueId,
+                    itemId = "issued_credentials",
                     mainContentData = ListItemMainContentDataUi.Text(
-                        text = presentedDocument.metadata.getLocalizedDocumentName(
-                            userLocale = userLocale,
-                            fallback = presentedDocument.metadata?.display?.firstOrNull()?.name
-                                ?: when (val format = presentedDocument.format) {
-                                    is MsoMdocFormat -> format.docType
-                                    is SdJwtVcFormat -> format.vct
-                                }
-                        )
+                        text = resourceProvider.getString(R.string.transaction_details_issued_credentials_label)
                     ),
-                    supportingText = documentSupportingText,
+                    supportingText = resourceProvider.getString(
+                        R.string.transaction_details_issued_count,
+                        credentialsIssued,
+                        credentialsRequested,
+                    ),
                     trailingContentData = ListItemTrailingContentDataUi.Icon(
                         iconData = AppIcons.KeyboardArrowDown
+                    ),
+                ),
+                nestedItems = credentialIdentifiers.mapIndexed { index, credentialId ->
+                    ExpandableListItemUi.SingleListItem(
+                        header = ListItemDataUi(
+                            itemId = "issued_credential_$index",
+                            mainContentData = ListItemMainContentDataUi.Text(text = credentialId),
+                        )
+                    )
+                },
+                isExpanded = false,
+            )
+        )
+    }
+
+    /**
+     * Builds the deletion "data" section: a single expandable item that, when expanded, reveals the
+     * deleted credential's identifier (docType/vct). TS10 §3.6 logs the credential identifier and the
+     * issuer only — no individual claims and no reasonOfNoncompletion.
+     */
+    private fun TransactionLogDataDomain.CredentialDeletionLog.toDeletedNestedItems(
+        resourceProvider: ResourceProvider,
+    ): List<ExpandableListItemUi.NestedListItem> {
+        if (credentialIdentifier.isBlank()) return emptyList()
+        return listOf(
+            ExpandableListItemUi.NestedListItem(
+                header = ListItemDataUi(
+                    itemId = "deleted_credential",
+                    mainContentData = ListItemMainContentDataUi.Text(
+                        text = resourceProvider.getString(R.string.transaction_details_deleted_credential_label)
+                    ),
+                    supportingText = resourceProvider.getString(R.string.transaction_details_collapsed_supporting_text),
+                    trailingContentData = ListItemTrailingContentDataUi.Icon(
+                        iconData = AppIcons.KeyboardArrowDown
+                    ),
+                ),
+                nestedItems = listOf(
+                    ExpandableListItemUi.SingleListItem(
+                        header = ListItemDataUi(
+                            itemId = "deleted_credential_identifier",
+                            mainContentData = ListItemMainContentDataUi.Text(text = credentialIdentifier),
+                        )
                     )
                 ),
-                nestedItems = domainClaims
-                    .sortRecursivelyBy {
-                        it.displayTitle.lowercase()
-                    }.map { domainClaim ->
-                        domainClaim.toExpandableListItems(docId = uniqueId)
-                    },
-                isExpanded = false
+                isExpanded = false,
             )
+        )
+    }
+
+    /**
+     * Builds the signing "data" section: a single expandable "Signature details" item revealing the
+     * signed document's location ([SigningLog.fileName], TS10 §3.12) and the signing certificate
+     * identifier ([SigningLog.certificateIdentifier]). Rows with no value are omitted; the section is
+     * hidden entirely when nothing is available.
+     */
+    private fun TransactionLogDataDomain.SigningLog.toSignedNestedItems(
+        resourceProvider: ResourceProvider,
+    ): List<ExpandableListItemUi.NestedListItem> {
+        val nestedItems = buildList {
+            fileName?.takeIf { it.isNotBlank() }?.let { safeFileName ->
+                add(
+                    ExpandableListItemUi.SingleListItem(
+                        header = ListItemDataUi(
+                            itemId = "signed_filename",
+                            overlineText = resourceProvider.getString(R.string.transaction_details_signed_filename_label),
+                            mainContentData = ListItemMainContentDataUi.Text(text = safeFileName),
+                        )
+                    )
+                )
+            }
+            certificateIdentifier?.takeIf { it.isNotBlank() }?.let { safeCertificate ->
+                add(
+                    ExpandableListItemUi.SingleListItem(
+                        header = ListItemDataUi(
+                            itemId = "signed_certificate",
+                            overlineText = resourceProvider.getString(R.string.transaction_details_signed_certificate_label),
+                            mainContentData = ListItemMainContentDataUi.Text(text = safeCertificate),
+                        )
+                    )
+                )
+            }
+            fileSize?.toLongOrNull()?.takeIf { it > 0 }?.let { bytes ->
+                add(
+                    ExpandableListItemUi.SingleListItem(
+                        header = ListItemDataUi(
+                            itemId = "signed_size",
+                            overlineText = resourceProvider.getString(R.string.transaction_details_signed_size_label),
+                            mainContentData = ListItemMainContentDataUi.Text(
+                                text = Formatter.formatShortFileSize(resourceProvider.provideContext(), bytes)
+                            ),
+                        )
+                    )
+                )
+            }
         }
+        if (nestedItems.isEmpty()) return emptyList()
+        return listOf(
+            ExpandableListItemUi.NestedListItem(
+                header = ListItemDataUi(
+                    itemId = "signature_details",
+                    mainContentData = ListItemMainContentDataUi.Text(
+                        text = resourceProvider.getString(R.string.transaction_details_signature_details_label)
+                    ),
+                    supportingText = resourceProvider.getString(R.string.transaction_details_collapsed_supporting_text),
+                    trailingContentData = ListItemTrailingContentDataUi.Icon(
+                        iconData = AppIcons.KeyboardArrowDown
+                    ),
+                ),
+                nestedItems = nestedItems,
+                isExpanded = false,
+            )
+        )
+    }
+}
+
+/**
+ * Renders an OpenID4VP §7 [ClaimPath] for display. Joins segments with `.`, encoding non-key
+ * segments in path-like notation (`[i]` for array indices, `[*]` for wildcards). Used as the
+ * leaf identifier in the transaction-details "data" sections — the log carries no friendly-name
+ * metadata, only paths.
+ */
+private fun ClaimPath.toDisplayString(): String = segments.joinToString(".") { seg ->
+    when (seg) {
+        is ClaimPath.Segment.Key -> seg.name
+        is ClaimPath.Segment.Index -> "[${seg.value}]"
+        ClaimPath.Segment.Wildcard -> "[*]"
     }
 }

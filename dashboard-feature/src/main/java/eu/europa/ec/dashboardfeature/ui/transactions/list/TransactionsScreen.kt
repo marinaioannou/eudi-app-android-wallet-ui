@@ -107,6 +107,7 @@ import eu.europa.ec.uilogic.component.wrap.WrapListItem
 import eu.europa.ec.uilogic.component.wrap.WrapListItems
 import eu.europa.ec.uilogic.component.wrap.WrapModalBottomSheet
 import eu.europa.ec.uilogic.extension.finish
+import eu.europa.ec.uilogic.extension.openIntentChooser
 import eu.europa.ec.uilogic.extension.paddingFrom
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -141,7 +142,8 @@ fun TransactionsScreen(
         onBack = { context.finish() },
         topBar = {
             TopBar(
-                onDashboardEventSent = onDashboardEventSent
+                onDashboardEventSent = onDashboardEventSent,
+                onExportClicked = { viewModel.setEvent(Event.ExportTransactions) },
             )
         }
     ) { paddingValues ->
@@ -228,6 +230,7 @@ private fun Content(
     coroutineScope: CoroutineScope,
     modalBottomSheetState: SheetState,
 ) {
+    val context = LocalContext.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -318,6 +321,13 @@ private fun Content(
 
                 is Effect.ShowDatePickerDialog -> {
                     onEventSend(Event.DatePickerDialog.UpdateDialogState(isVisible = true))
+                }
+
+                is Effect.ShareTransactionLog -> {
+                    context.openIntentChooser(
+                        intent = effect.intent,
+                        title = effect.chooserTitle,
+                    )
                 }
             }
         }.collect()
@@ -412,6 +422,7 @@ private fun NoResults(
 @Composable
 private fun TopBar(
     onDashboardEventSent: (DashboardEvent) -> Unit,
+    onExportClicked: () -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -435,6 +446,14 @@ private fun TopBar(
             style = MaterialTheme.typography.headlineMedium,
             text = stringResource(R.string.transactions_screen_title)
         )
+
+        WrapIconButton(
+            modifier = Modifier.align(Alignment.CenterEnd),
+            iconData = AppIcons.Download,
+            customTint = MaterialTheme.colorScheme.onSurface,
+        ) {
+            onExportClicked()
+        }
     }
 }
 
@@ -633,7 +652,8 @@ private fun TransactionsScreenPreview() {
         onBack = { },
         topBar = {
             TopBar(
-                onDashboardEventSent = {}
+                onDashboardEventSent = {},
+                onExportClicked = {},
             )
         },
     ) {}

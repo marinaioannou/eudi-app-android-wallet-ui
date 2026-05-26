@@ -16,11 +16,12 @@
 
 package eu.europa.ec.corelogic.controller
 
-import com.nimbusds.jose.shaded.gson.Gson
 import eu.europa.ec.businesslogic.provider.UuidProvider
-import eu.europa.ec.eudi.wallet.transactionLogging.TransactionLog
 import eu.europa.ec.eudi.wallet.transactionLogging.TransactionLogger
+import eu.europa.ec.eudi.wallet.transactionLogging.model.TransactionEntry
+import eu.europa.ec.eudi.wallet.transactionLogging.model.toJson
 import eu.europa.ec.storagelogic.dao.TransactionLogDao
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,20 +33,27 @@ interface WalletCoreTransactionLogController : TransactionLogger
 
 class WalletCoreTransactionLogControllerImpl(
     private val transactionLogDao: TransactionLogDao,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    // Single-threaded so the fire-and-forget log() writes run in submission order. A transaction is
+    // written once as not-completed when it starts and upserted to its terminal state when it ends
+    // (Pattern A); if these two writes could reorder, a fast flow's terminal "Completed" could be
+    // overwritten by its earlier "NotCompleted" write-ahead. Serializing them prevents that.
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
     private val uuidProvider: UuidProvider
 ) : WalletCoreTransactionLogController {
 
     @OptIn(ExperimentalUuidApi::class)
-    override fun log(transaction: TransactionLog) {
+    override fun log(transaction: TransactionEntry) {
         scope.launch {
-            val json = Gson().toJson(transaction)
-            transactionLogDao.store(
-                TransactionStorage(
-                    identifier = uuidProvider.provideUuid(),
-                    value = json
+            runCatching {
+                transactionLogDao.store(
+                    TransactionStorage(
+                        identifier = transaction.transactionIdentifier
+                            .ifBlank { uuidProvider.provideUuid() },
+                        value = transaction.toJson()
+                    )
                 )
-            )
+            }
         }
     }
 }

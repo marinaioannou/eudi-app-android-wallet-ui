@@ -16,6 +16,8 @@
 
 package eu.europa.ec.dashboardfeature.interactor
 
+import android.net.Uri
+import androidx.core.content.FileProvider
 import eu.europa.ec.businesslogic.extension.safeAsync
 import eu.europa.ec.businesslogic.util.fullDateTimeFormatter
 import eu.europa.ec.businesslogic.util.hoursMinutesFormatter
@@ -61,6 +63,7 @@ import eu.europa.ec.uilogic.component.wrap.RadioButtonDataUi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -99,6 +102,12 @@ sealed class TransactionInteractorDateTimeCategoryPartialState {
 interface TransactionsInteractor {
 
     fun getTransactions(): Flow<TransactionInteractorGetTransactionsPartialState>
+
+    /**
+     * Writes the TS10 §4.1 transaction-log export JSON to a shareable cache file and returns a
+     * content [Uri] (via FileProvider). Returns `null` on failure.
+     */
+    suspend fun createTransactionLogShareFile(): Uri?
 
     fun getTransactionCategory(dateTime: LocalDateTime): TransactionCategoryUi
 
@@ -268,8 +277,9 @@ class TransactionsInteractorImpl(
                         creationLocalDateTime = transaction.creationLocalDateTime,
                         relyingPartyName = when (transaction) {
                             is TransactionLogDataDomain.IssuanceLog -> null // TODO Update this once Core supports Issuance transactions
-                            is TransactionLogDataDomain.PresentationLog -> transaction.relyingParty.name
+                            is TransactionLogDataDomain.PresentationLog -> transaction.relyingPartyName
                             is TransactionLogDataDomain.SigningLog -> null
+                            is TransactionLogDataDomain.CredentialDeletionLog -> null // The party is the credential issuer, not a relying party.
                         }
                     )
                 )
@@ -296,6 +306,14 @@ class TransactionsInteractorImpl(
                 error = it.localizedMessage ?: genericErrorMsg
             )
         }
+
+    override suspend fun createTransactionLogShareFile(): Uri? = runCatching {
+        val json = walletCoreDocumentsController.exportTransactionLogs()
+        val context = resourceProvider.provideContext()
+        val dir = File(context.cacheDir, "transaction_logs").apply { mkdirs() }
+        val file = File(dir, "eudi-transaction-log.json").apply { writeText(json) }
+        FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+    }.getOrNull()
 
     override fun getTransactionCategory(dateTime: LocalDateTime): TransactionCategoryUi {
         val transactionCategoryUi = when {
@@ -448,6 +466,12 @@ class TransactionsInteractorImpl(
                         selected = true,
                         isDefault = true,
                     ),
+                    FilterItem(
+                        id = TransactionFilterIds.FILTER_BY_TRANSACTION_TYPE_CREDENTIAL_DELETION,
+                        name = resourceProvider.getString(R.string.transactions_screen_filters_filter_by_transaction_type_credential_deletion),
+                        selected = true,
+                        isDefault = true,
+                    ),
                 ),
                 filterableAction = FilterMultipleAction<TransactionsFilterableAttributes> { attributes, filter ->
                     when (filter.id) {
@@ -461,6 +485,10 @@ class TransactionsInteractorImpl(
 
                         TransactionFilterIds.FILTER_BY_TRANSACTION_TYPE_SIGNING -> {
                             attributes.transactionType == TransactionTypeUi.SIGNING
+                        }
+
+                        TransactionFilterIds.FILTER_BY_TRANSACTION_TYPE_CREDENTIAL_DELETION -> {
+                            attributes.transactionType == TransactionTypeUi.CREDENTIAL_DELETION
                         }
 
                         else -> false

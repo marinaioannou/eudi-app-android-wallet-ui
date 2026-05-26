@@ -135,6 +135,15 @@ private fun Content(
             verticalArrangement = Arrangement.spacedBy(SPACING_LARGE.dp)
         ) {
 
+            state.transactionDetailsUi?.transactionDetailsDataRequested?.let { safeTransactionDetailsDataRequested ->
+                ExpandableDataSection(
+                    modifier = Modifier.fillMaxWidth(),
+                    sectionTitle = stringResource(R.string.transaction_details_data_requested_section_title),
+                    dataItems = safeTransactionDetailsDataRequested.dataRequestedItems,
+                    onEventSend = onEventSend,
+                )
+            }
+
             state.transactionDetailsUi?.transactionDetailsDataShared?.let { safeTransactionDetailsDataShared ->
                 ExpandableDataSection(
                     modifier = Modifier.fillMaxWidth(),
@@ -153,9 +162,29 @@ private fun Content(
                 )
             }
 
+            state.transactionDetailsUi?.transactionDetailsDataIssued?.dataIssuedItems?.let { safeDataIssuedItems ->
+                ExpandableDataSection(
+                    modifier = Modifier.fillMaxWidth(),
+                    sectionTitle = stringResource(R.string.transaction_details_issued_section_title),
+                    dataItems = safeDataIssuedItems,
+                    onEventSend = onEventSend,
+                )
+            }
+
+            state.transactionDetailsUi?.transactionDetailsDataDeleted?.dataDeletedItems?.let { safeDataDeletedItems ->
+                ExpandableDataSection(
+                    modifier = Modifier.fillMaxWidth(),
+                    sectionTitle = stringResource(R.string.transaction_details_deleted_section_title),
+                    dataItems = safeDataDeletedItems,
+                    onEventSend = onEventSend,
+                )
+            }
+
             state.transactionDetailsUi?.let { safeTransactionDetailsUi ->
+                // The data-deletion / report actions apply to data shared with a relying party
+                // (presentations). They are intentionally NOT shown for signing transactions.
                 if (safeTransactionDetailsUi.transactionDetailsDataShared.dataSharedItems.isNotEmpty()
-                    || safeTransactionDetailsUi.transactionDetailsDataSigned?.dataSignedItems?.isNotEmpty() == true
+                    || safeTransactionDetailsUi.transactionDetailsDataRequested?.dataRequestedItems?.isNotEmpty() == true
                 ) {
                     ButtonsSection(onEventSend = onEventSend)
                 }
@@ -226,13 +255,15 @@ private fun TransactionDetailsCard(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
+            }
 
-                if (item.relyingPartyIsVerified == true) {
-                    WrapIcon(
-                        iconData = AppIcons.Certified,
-                        customTint = MaterialTheme.colorScheme.success
-                    )
-                }
+            item.interactingPartySubtitle?.let { safeSubtitle ->
+                Text(
+                    modifier = Modifier.fillMaxWidth(),
+                    text = safeSubtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             Row(
@@ -273,6 +304,38 @@ private fun TransactionDetailsCard(
                     ),
                     border = null,
                 )
+            }
+
+            item.transactionFailureReason?.let { reason ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.transaction_details_screen_card_reason_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = reason,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            item.transactionTriggeredBy?.let { triggeredBy ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.transaction_details_screen_card_triggered_by_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = triggeredBy,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -381,7 +444,6 @@ private fun PreviewTransactionDetailsCompletedCard(
             transactionDate = "21 January 2025",
             transactionStatusLabel = "Completed",
             transactionIsCompleted = true,
-            relyingPartyIsVerified = true,
         )
 
         TransactionDetailsCard(
@@ -400,9 +462,9 @@ private fun PreviewTransactionDetailsFailedCard(
             transactionTypeLabel = "Data sharing",
             relyingPartyName = "RP name $text",
             transactionDate = "21 January 2025",
-            transactionStatusLabel = "Failed",
+            transactionStatusLabel = "Not completed",
             transactionIsCompleted = false,
-            relyingPartyIsVerified = true,
+            transactionFailureReason = "Presentation stopped before completion",
         )
 
         TransactionDetailsCard(
@@ -456,7 +518,6 @@ private fun ContentPreview() {
                 relyingPartyName = "Verisign",
                 transactionStatusLabel = "Completed",
                 transactionIsCompleted = true,
-                relyingPartyIsVerified = true,
             ),
             transactionDetailsDataShared = mockedDataSharedList,
             transactionDetailsDataSigned = mockedDataSignedList

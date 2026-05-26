@@ -23,6 +23,9 @@ data class TransactionDetailsUi(
     val transactionDetailsCardUi: TransactionDetailsCardUi,
     val transactionDetailsDataShared: TransactionDetailsDataSharedHolderUi,
     val transactionDetailsDataSigned: TransactionDetailsDataSignedHolderUi?,
+    val transactionDetailsDataIssued: TransactionDetailsDataIssuedHolderUi? = null,
+    val transactionDetailsDataRequested: TransactionDetailsDataRequestedHolderUi? = null,
+    val transactionDetailsDataDeleted: TransactionDetailsDataDeletedHolderUi? = null,
 )
 
 data class TransactionDetailsCardUi(
@@ -31,7 +34,18 @@ data class TransactionDetailsCardUi(
     val transactionIsCompleted: Boolean,
     val transactionDate: String,
     val relyingPartyName: String?,
-    val relyingPartyIsVerified: Boolean?,
+    /**
+     * Secondary line shown under [relyingPartyName] (e.g. the signing provider type for a
+     * SigningSealing transaction). `null` hides the row.
+     */
+    val interactingPartySubtitle: String? = null,
+    /** Reason of non-completion (TS10 §3.1 `reasonOfNoncompletion`); shown only when not completed. */
+    val transactionFailureReason: String? = null,
+    /**
+     * Who triggered the issuance (TS10 §3.5 `isUserTriggered`), pre-resolved to a display string
+     * (e.g. "You" / "The issuer"). Set only for issuance/re-issuance; `null` hides the row.
+     */
+    val transactionTriggeredBy: String? = null,
 )
 
 data class TransactionDetailsDataSharedHolderUi(
@@ -40,4 +54,16 @@ data class TransactionDetailsDataSharedHolderUi(
 
 data class TransactionDetailsDataSignedHolderUi(
     val dataSignedItems: List<ExpandableListItemUi.NestedListItem>,
+)
+
+data class TransactionDetailsDataIssuedHolderUi(
+    val dataIssuedItems: List<ExpandableListItemUi.NestedListItem>,
+)
+
+data class TransactionDetailsDataRequestedHolderUi(
+    val dataRequestedItems: List<ExpandableListItemUi.NestedListItem>,
+)
+
+data class TransactionDetailsDataDeletedHolderUi(
+    val dataDeletedItems: List<ExpandableListItemUi.NestedListItem>,
 )

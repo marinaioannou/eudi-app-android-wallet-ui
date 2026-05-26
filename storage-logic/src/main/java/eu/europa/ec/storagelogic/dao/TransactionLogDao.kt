@@ -26,10 +26,13 @@ import eu.europa.ec.storagelogic.model.TransactionLog
 
 @Dao
 interface TransactionLogDao : StorageDao<TransactionLog> {
-    @Insert(onConflict = OnConflictStrategy.ABORT)
+    // Upsert by primary key (identifier): a transaction is written once as not-completed when it
+    // starts and overwritten with its terminal state when it ends (write-ahead / upsert). REPLACE
+    // makes the second store() with the same identifier update the row instead of being dropped.
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     override suspend fun store(value: TransactionLog)
 
-    @Insert(onConflict = OnConflictStrategy.ABORT)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     override suspend fun storeAll(values: List<TransactionLog>)
 
     @Query("SELECT * FROM transactionLogs WHERE identifier = :identifier")

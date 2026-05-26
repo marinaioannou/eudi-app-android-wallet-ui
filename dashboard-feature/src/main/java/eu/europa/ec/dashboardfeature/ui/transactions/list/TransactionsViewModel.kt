@@ -16,6 +16,8 @@
 
 package eu.europa.ec.dashboardfeature.ui.transactions.list
 
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import eu.europa.ec.businesslogic.util.localDateToUtcMillis
 import eu.europa.ec.businesslogic.util.toLocalDateTime
@@ -81,6 +83,7 @@ sealed class Event : ViewEvent {
     data object OnResume : Event()
     data object OnPause : Event()
     data object Pop : Event()
+    data object ExportTransactions : Event()
 
     data class OnSearchQueryChanged(val query: String) : Event()
     data class OnFilterSelectionChanged(val filterId: String, val groupId: String) : Event()
@@ -118,6 +121,8 @@ sealed class Effect : ViewSideEffect {
     data object ShowBottomSheet : Effect()
     data object CloseBottomSheet : Effect()
     data object ShowDatePickerDialog : Effect()
+
+    data class ShareTransactionLog(val intent: Intent, val chooserTitle: String) : Effect()
 }
 
 sealed class TransactionsBottomSheetContent {
@@ -193,6 +198,9 @@ class TransactionsViewModel(
             }
 
             is Event.Pop -> setEffect { Effect.Navigation.Pop }
+
+            is Event.ExportTransactions -> exportTransactions()
+
             is Event.BottomSheet.Close -> {
                 hideBottomSheet()
             }
@@ -420,6 +428,22 @@ class TransactionsViewModel(
         interactor.applySearch(queryText)
         setState {
             copy(searchText = queryText)
+        }
+    }
+
+    private fun exportTransactions() {
+        viewModelScope.launch {
+            val uri: Uri = interactor.createTransactionLogShareFile() ?: return@launch
+            setEffect {
+                Effect.ShareTransactionLog(
+                    intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    },
+                    chooserTitle = resourceProvider.getString(R.string.transactions_screen_export_chooser_title)
+                )
+            }
         }
     }
 

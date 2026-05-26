@@ -27,8 +27,7 @@ import eu.europa.ec.corelogic.di.WalletCoreScope
 import eu.europa.ec.corelogic.di.getOrCreateKoinScope
 import eu.europa.ec.corelogic.extension.documentIdentifier
 import eu.europa.ec.corelogic.extension.getLocalizedDisplayName
-import eu.europa.ec.corelogic.extension.parseTransactionLog
-import eu.europa.ec.corelogic.extension.toCoreTransactionLog
+import eu.europa.ec.corelogic.extension.decodeTransactionEntry
 import eu.europa.ec.corelogic.extension.toTransactionLogData
 import eu.europa.ec.corelogic.model.DeferredDocumentDataDomain
 import eu.europa.ec.corelogic.model.DocumentCategories
@@ -38,6 +37,8 @@ import eu.europa.ec.corelogic.model.ScopedDocumentDomain
 import eu.europa.ec.corelogic.model.TransactionLogDataDomain
 import eu.europa.ec.corelogic.model.toDocumentIdentifier
 import eu.europa.ec.eudi.openid4vci.CredentialIssuerMetadata
+import eu.europa.ec.eudi.wallet.transactionLogging.model.TransactionEntry
+import eu.europa.ec.eudi.wallet.transactionLogging.model.TransactionLogExport
 import eu.europa.ec.eudi.openid4vci.MsoMdocCredential
 import eu.europa.ec.eudi.openid4vci.SdJwtVcCredential
 import eu.europa.ec.eudi.statium.Status
@@ -203,6 +204,15 @@ interface WalletCoreDocumentsController {
     suspend fun getTransactionLogs(): List<TransactionLogDataDomain>
 
     suspend fun getTransactionLog(id: String): TransactionLogDataDomain?
+
+    /**
+     * Exports the stored transaction logs as a TS10 §4.1 Transaction Log Object JSON string
+     * (`{"TransactionLog":[ ... ]}`). Every decodable [TransactionEntry] is included — regardless of
+     * whether it has a dashboard representation — since export is about data portability, not
+     * display. Rows that cannot be decoded as a [TransactionEntry] are skipped. JWE wrapping
+     * (TS10 §4.2) is a future, separate step.
+     */
+    suspend fun exportTransactionLogs(): String
 
     suspend fun isDocumentBookmarked(documentId: DocumentId): Boolean
 
@@ -676,8 +686,7 @@ class WalletCoreDocumentsControllerImpl(
             transactionLogDao.retrieveAll()
                 .mapNotNull { transactionLog ->
                     transactionLog
-                        .toCoreTransactionLog()
-                        ?.parseTransactionLog()
+                        .decodeTransactionEntry()
                         ?.toTransactionLogData(transactionLog.identifier)
                 }
         }
@@ -685,9 +694,15 @@ class WalletCoreDocumentsControllerImpl(
     override suspend fun getTransactionLog(id: String): TransactionLogDataDomain? =
         withContext(dispatcher) {
             transactionLogDao.retrieve(id)
-                ?.toCoreTransactionLog()
-                ?.parseTransactionLog()
+                ?.decodeTransactionEntry()
                 ?.toTransactionLogData(id)
+        }
+
+    override suspend fun exportTransactionLogs(): String =
+        withContext(dispatcher) {
+            val entries: List<TransactionEntry> = transactionLogDao.retrieveAll()
+                .mapNotNull { it.decodeTransactionEntry() }
+            TransactionLogExport.encode(entries)
         }
 
     override suspend fun isDocumentBookmarked(documentId: DocumentId): Boolean =

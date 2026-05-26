@@ -328,6 +328,9 @@ class WalletCorePresentationControllerImpl(
                 trySendBlocking(
                     result.getOrNull()?.let { success ->
                         processedRequest = success
+
+                        val presentmentSelections = processedRequest!!.presentmentSelections
+
                         // Verifier identity & trust are now expressed by multipaz primitives:
                         // displayName from TrustMetadata (only set when the cert chain validated),
                         // and a single trust verdict (`trustMetadata != null`). The legacy per-doc

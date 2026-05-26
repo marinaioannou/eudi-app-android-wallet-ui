@@ -299,6 +299,7 @@
 
     <!-- region Transactions Screen -->
     <string name="transactions_screen_title">Transactions</string>
+    <string name="transactions_screen_export_chooser_title">Export transaction log</string>
     <string name="transactions_screen_search_label">Search Transactions</string>
     <string name="transactions_screen_search_no_results_id">noTransactionsId</string>
     <string name="transactions_screen_search_no_results">No transactions found. Try changing your search query or filters.</string>
@@ -323,10 +324,11 @@
     <string name="transactions_screen_filters_filter_by_transaction_type_presentation">Presentation</string>
     <string name="transactions_screen_filters_filter_by_transaction_type_issuance">Issuance</string>
     <string name="transactions_screen_filters_filter_by_transaction_type_signing">Signing</string>
+    <string name="transactions_screen_filters_filter_by_transaction_type_credential_deletion">Deletion</string>
     <string name="transactions_screen_filters_date_from">Date from</string>
     <string name="transactions_screen_filters_date_to">Date to</string>
     <string name="transactions_filter_item_status_completed">Completed</string>
-    <string name="transactions_filter_item_status_failed">Failed</string>
+    <string name="transactions_filter_item_status_failed">Not completed</string>
     <string name="transactions_filter_item_no_relying_party_transactions">No Relying Party</string>
     <string name="transactions_screen_filters_apply">@string/generic_filters_apply</string>
     <string name="transactions_screen_filters_reset">@string/generic_filters_reset</string>
@@ -383,15 +385,31 @@
     <!-- region Transaction Details -->
     <string name="transaction_details_screen_title">Transaction information</string>
     <string name="transaction_details_screen_card_date_label">Date</string>
+    <string name="transaction_details_screen_card_reason_label">Reason</string>
+    <string name="transaction_details_screen_card_triggered_by_label">Requested by</string>
+    <string name="transaction_details_screen_card_triggered_by_user">The user</string>
+    <string name="transaction_details_screen_card_triggered_by_issuer">The issuer</string>
     <string name="transaction_details_request_deletion_message">You can request to stop processing personal data linked to this transaction. This may affect your access to services.</string>
     <string name="transaction_details_report_transaction_message">If you believe this relying party has unlawfully requested personal data, you can report this transaction to the authorities.</string>
     <string name="transaction_details_request_deletion_button">Request data deletion</string>
     <string name="transaction_details_report_transaction_button">Report suspicious transaction</string>
     <string name="transaction_details_data_shared_section_title">DATA SHARED</string>
     <string name="transaction_details_data_shared_prefix_id">transactionDetailsDataSharedId</string>
+    <string name="transaction_details_data_requested_section_title">DATA REQUESTED</string>
+    <string name="transaction_details_data_requested_prefix_id">transactionDetailsDataRequestedId</string>
     <string name="transaction_details_data_signed_section_title">DATA SIGNED</string>
+    <string name="transaction_details_issued_section_title">ISSUANCE DETAILS</string>
+    <string name="transaction_details_issued_credentials_label">Issued credentials</string>
+    <string name="transaction_details_issued_count">Issued %1$d of %2$d</string>
+    <string name="transaction_details_deleted_section_title">DELETION DETAILS</string>
+    <string name="transaction_details_deleted_credential_label">Deleted credential</string>
     <string name="transaction_details_data_signed_prefix_id">transactionDetailsDataSignedId</string>
     <string name="transaction_details_collapsed_supporting_text">@string/generic_view_details</string>
+    <string name="transaction_details_signing_interacting_party_type">Qualified Trust Service Provider</string>
+    <string name="transaction_details_signature_details_label">Signature details</string>
+    <string name="transaction_details_signed_filename_label">File name</string>
+    <string name="transaction_details_signed_certificate_label">Certificate identifier</string>
+    <string name="transaction_details_signed_size_label">Size</string>
     <!--endregion-->
 
     <!-- region Proximity QR -->

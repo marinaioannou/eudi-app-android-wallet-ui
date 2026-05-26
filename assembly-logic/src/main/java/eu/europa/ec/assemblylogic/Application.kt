@@ -23,11 +23,15 @@ import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
 import eu.europa.ec.analyticslogic.controller.AnalyticsController
 import eu.europa.ec.assemblylogic.di.setupKoin
+import eu.europa.ec.assemblylogic.rqes.RqesSigningTransactionLogger
 import eu.europa.ec.businesslogic.config.ConfigLogic
+import eu.europa.ec.businesslogic.controller.storage.PrefKeys
 import eu.europa.ec.corelogic.config.WalletCoreConfig
+import eu.europa.ec.corelogic.di.getOrNullKoinScope
 import eu.europa.ec.corelogic.worker.ReIssuanceWorkManager
 import eu.europa.ec.corelogic.worker.RevocationWorkManager
 import eu.europa.ec.eudi.rqesui.infrastructure.EudiRQESUi
+import eu.europa.ec.eudi.wallet.EudiWallet
 import org.koin.android.ext.android.inject
 import org.koin.core.KoinApplication
 import java.time.Duration
@@ -37,6 +41,7 @@ class Application : Application() {
     private val analyticsController: AnalyticsController by inject()
     private val configLogic: ConfigLogic by inject()
     private val walletCoreConfig: WalletCoreConfig by inject()
+    private val prefKeys: PrefKeys by inject()
 
     override fun onCreate() {
         super.onCreate()
@@ -49,8 +54,22 @@ class Application : Application() {
         EudiRQESUi.setup(
             application = this@Application,
             config = configLogic.rqesConfig,
-            koinApplication = this@initializeRqes
+            koinApplication = this@initializeRqes,
+            signingLogger = RqesSigningTransactionLogger(
+                walletProvider = ::resolveSessionWallet
+            )
         )
+    }
+
+    /**
+     * Resolves the active, session-scoped [EudiWallet] (or null if no session is active). The wallet
+     * lives in a Koin scope keyed by the current session id, so it must be looked up lazily — at the
+     * moment a signing is logged — rather than captured at app startup.
+     */
+    private fun resolveSessionWallet(): EudiWallet? {
+        val sessionId = prefKeys.getSessionId()
+        if (sessionId.isEmpty()) return null
+        return getOrNullKoinScope(sessionId)?.getOrNull<EudiWallet>()
     }
 
     private fun initializeKoin(): KoinApplication {

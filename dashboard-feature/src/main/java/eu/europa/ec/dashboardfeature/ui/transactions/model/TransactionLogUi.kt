@@ -17,7 +17,7 @@
 package eu.europa.ec.dashboardfeature.ui.transactions.model
 
 import eu.europa.ec.corelogic.model.TransactionLogDataDomain
-import eu.europa.ec.eudi.wallet.transactionLogging.TransactionLog
+import eu.europa.ec.eudi.wallet.transactionLogging.model.TransactionResult
 import eu.europa.ec.resourceslogic.R
 import eu.europa.ec.resourceslogic.provider.ResourceProvider
 
@@ -37,13 +37,14 @@ enum class TransactionStatusUi {
 enum class TransactionTypeUi {
     PRESENTATION,
     ISSUANCE,
-    SIGNING;
+    SIGNING,
+    CREDENTIAL_DELETION;
 }
 
-fun TransactionLog.Status.toTransactionStatusUi(): TransactionStatusUi {
+fun TransactionResult.toTransactionStatusUi(): TransactionStatusUi {
     return when (this) {
-        TransactionLog.Status.Incomplete, TransactionLog.Status.Error -> TransactionStatusUi.Failed
-        TransactionLog.Status.Completed -> TransactionStatusUi.Completed
+        is TransactionResult.NotCompleted -> TransactionStatusUi.Failed
+        is TransactionResult.Completed -> TransactionStatusUi.Completed
     }
 }
 
@@ -52,5 +53,6 @@ fun TransactionLogDataDomain.toTransactionTypeUi(): TransactionTypeUi {
         is TransactionLogDataDomain.IssuanceLog -> TransactionTypeUi.ISSUANCE
         is TransactionLogDataDomain.PresentationLog -> TransactionTypeUi.PRESENTATION
         is TransactionLogDataDomain.SigningLog -> TransactionTypeUi.SIGNING
+        is TransactionLogDataDomain.CredentialDeletionLog -> TransactionTypeUi.CREDENTIAL_DELETION
     }
 }
