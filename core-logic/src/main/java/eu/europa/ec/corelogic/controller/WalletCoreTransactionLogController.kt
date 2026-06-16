@@ -19,7 +19,7 @@ package eu.europa.ec.corelogic.controller
 import eu.europa.ec.businesslogic.provider.UuidProvider
 import eu.europa.ec.eudi.wallet.transactionLogging.TransactionLogger
 import eu.europa.ec.eudi.wallet.transactionLogging.model.TransactionEntry
-import eu.europa.ec.eudi.wallet.transactionLogging.model.toJson
+import eu.europa.ec.eudi.wallet.transactionLogging.toJson
 import eu.europa.ec.storagelogic.dao.TransactionLogDao
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope

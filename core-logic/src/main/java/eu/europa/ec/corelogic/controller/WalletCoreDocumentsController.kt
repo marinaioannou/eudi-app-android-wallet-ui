@@ -38,7 +38,7 @@ import eu.europa.ec.corelogic.model.TransactionLogDataDomain
 import eu.europa.ec.corelogic.model.toDocumentIdentifier
 import eu.europa.ec.eudi.openid4vci.CredentialIssuerMetadata
 import eu.europa.ec.eudi.wallet.transactionLogging.model.TransactionEntry
-import eu.europa.ec.eudi.wallet.transactionLogging.model.TransactionLogExport
+import eu.europa.ec.eudi.wallet.transactionLogging.TransactionLogExport
 import eu.europa.ec.eudi.openid4vci.MsoMdocCredential
 import eu.europa.ec.eudi.openid4vci.SdJwtVcCredential
 import eu.europa.ec.eudi.statium.Status
@@ -702,7 +702,7 @@ class WalletCoreDocumentsControllerImpl(
         withContext(dispatcher) {
             val entries: List<TransactionEntry> = transactionLogDao.retrieveAll()
                 .mapNotNull { it.decodeTransactionEntry() }
-            TransactionLogExport.encode(entries)
+            TransactionLogExport().encode(entries)
         }
 
     override suspend fun isDocumentBookmarked(documentId: DocumentId): Boolean =

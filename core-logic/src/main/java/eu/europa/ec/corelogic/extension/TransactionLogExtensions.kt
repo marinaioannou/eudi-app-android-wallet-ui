@@ -17,7 +17,7 @@
 package eu.europa.ec.corelogic.extension
 
 import eu.europa.ec.eudi.wallet.transactionLogging.model.TransactionEntry
-import eu.europa.ec.eudi.wallet.transactionLogging.model.toTransactionEntryOrNull
+import eu.europa.ec.eudi.wallet.transactionLogging.toTransactionEntryOrNull
 import eu.europa.ec.storagelogic.model.TransactionLog as StorageTransaction
 
 /**
